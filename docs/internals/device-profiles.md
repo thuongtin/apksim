@@ -1,8 +1,9 @@
-# Named devices: identity and hardware
+# Devices: identity and hardware
 
 `--device galaxy-a56` once changed the screen only: `Build` read "robolectric" everywhere, with the Mac's 30 processors,
 a 24 GB heap and a 60 Hz display, so an app (or a device-information app) saw no phone. Now a named device is one to
-the app, on every surface, before its first line of code. It is for telling instances apart and for apps that size
+the app, on every surface, before its first line of code. A launch that names none (`phone`, `tablet`, `400x800`...) was still
+"robolectric", and an app's own server listed it under that name; it is now [apksim's own device](#apksims-own-device). It is for telling instances apart and for apps that size
 themselves by the device; it does not try to pass Play Integrity, hardware attestation or any other check of a real one.
 
 ## The table
@@ -21,7 +22,8 @@ value, basis, source`, tab-separated. A key is a system property (`ro.product.mo
 
 The basis says how a value is known: `published` (the maker says it), `measured` (read from a retail device),
 `inferred` (below), `unpublished` (looked for and not found, so there is no value). Two more come from the catalogue only: `configured`
-(an open Android build for the device sets it) and `assumed` (apksim's own default, not a figure of the device; device-catalogue.md). The
+(an open Android build for the device sets it) and `assumed` (apksim's own default, not a figure of the device; device-catalogue.md). `own` is
+for the `+apksim` groups only: what apksim says of its own device, which is nobody else's to publish. The
 source is one of the `@` lines at the top.
 
 Rules, the first three of which `scripts/check-device-identity.py --table-only` checks:
@@ -53,11 +55,34 @@ catalogue) and ExperimentalMachines/execubench (probes of retail devices). The t
 To add a device: its screen in `Device.PRESETS` (or `Fold.SPECS`), its lines in the table, then
 `scripts/check-device-identity.py NAME`.
 
+## apksim's own device
+
+The groups `+apksim-phone`, `-foldable`, `-tablet`, `-desktop`, `-tv`, `-watch` and `-auto` (with the lines of `+apksim`) are who a launch is
+that names no device of the table, by the kind of its screen: brand, maker and chip `apksim`, model "apksim Phone", device `apksim_phone`,
+8 processors, 7.4 GiB of memory and heap limits of 256 and 512 MB. `DeviceTable.own(KIND)` reads them, for both engines. A tablet or a custom
+size is as much a device as the phone.
+
+- **Why not a named device's:** the default screen (822x1782 at 320 dpi) is no product's, so a Pixel's or a Galaxy's name on it would be a mixture, and
+  the table has lines of theirs that were not found ("unknown"). Everybody who never asked for a product would also claim to be one. A name of its own
+  has every line, and says what it is to a server, a log or a crash report. To be a named device, ask for it: `--device galaxy-a56`.
+- **No fingerprint:** nobody certified this build, and the rule above is not to put one together. `Build.FINGERPRINT` reads "unknown", as
+  on a Galaxy, and the property is absent.
+- **Its build** (ID, display ID, patch level) is the one the framework jar's `build.prop` names, which the check compares:
+  a new `android-all` needs these three lines changed.
+- **No refresh rate or panel size:** those stay the host's and the density's.
+- **Test runs** (`--instrument`) keep what they read on the default engine, `robolectric`: Compose, Espresso and suites tell the engine by it
+  (Compose's test rule waits for draw passes with another fingerprint). On ART they are apksim's own device with the fingerprint
+  `apksim/standalone/...`, for the same reason.
+
+What changed for an instance made before this, with no named device: every `Build` name, `DISPLAY`, `VERSION.INCREMENTAL` and the `SOC` fields; the
+same in `SystemProperties`, native code and `getprop`; `http.agent` and WebView's user agent; Settings' `device_name`; adb's banner; the processors,
+`Runtime.maxMemory` and the memory classes. Its `android_id`, serial, phone identity and data stay. An app's server may take it for another device once.
+
 ## Who answers what
 
-`DeviceFigures` reads the table once, for a launch that names a device in it (`DeviceFigures.others` is where the lines of one that is
-not in it can come from); every other launch and every test run
-(`--instrument`) has no profile and reads what it read before, because suites compare with Robolectric's values.
+`DeviceFigures` takes a launch's lines from the table (`DeviceTable`): a named device's, those `DeviceFigures.others` has for one that
+is not in it, and else apksim's own. A test run (`--instrument`) has no profile and reads what it read before, because suites compare with
+Robolectric's values.
 
 | Surface | Class |
 | --- | --- |
@@ -70,6 +95,9 @@ not in it can come from); every other launch and every test run
 | `/proc/cpuinfo`, `/proc/meminfo`, `/sys/devices/system/cpu` | `DevicePaths`, `devicepaths.c` |
 | xdpi, ydpi, refresh rate, the display's mode | `Device`, `ShadowSimDisplayManagerGlobal` |
 | `BatteryManager`, `PowerProfile.getBatteryCapacity` | `ShadowSimBatteryManager`, `ShadowSimPowerProfile`, both from `DeviceFigures.batteryMah` |
+
+The ART engine has apksim's own device only (`OwnDevice`, from the same table): `DeviceIdentity.initialize` makes `Build` and the properties of it,
+`ArmLibc`, `ArmSystemFiles`, `Processes` and `GuestSystem` its processors, memory and heap. Its launcher takes a named device's screen and not who it is.
 
 - **`--build` and `--device-profile` win**, in `DeviceIdentity.properties`, so for every surface at once. A `--build` that changes a part of
   the fingerprint takes the device's fingerprint away, unless it gives one: it names a build that is no longer the one described.
@@ -84,10 +112,10 @@ not in it can come from); every other launch and every test run
 - **The battery** is one number however an app asks, in a launch without a device and in a test run too: 4,000 mAh there. `PowerProfile` said
   2 mAh, the framework's template, while `BatteryManager` counted from 4,000.
 - **Processors whose parts are not known** have no implementer, variant, part or revision line in `/proc/cpuinfo`. It named Apple, the
-  Mac's (0x61). A launch without a device still does.
+  Mac's (0x61).
 - **xdpi and ydpi** are the density's own where the panel's size is only assumed.
-- **Compose's lazy lists prefetch** on a named device, as on a phone: Compose turns that off when `Build.FINGERPRINT` is
-  "robolectric" (`TestActivities.prefetchFingerprint`), which it still is without a device.
+- **Compose's lazy lists prefetch**, as on a phone: Compose turns that off when `Build.FINGERPRINT` is "robolectric"
+  (`TestActivities.prefetchFingerprint`), which it is in test runs only.
 
 ## The simulated phone identity
 
@@ -124,6 +152,7 @@ calls through reflection also give the JVM's.
 - GL: vendor, renderer and extensions are the host's or null (two device-information apps crash on the null, with and without a
   named device). TLS and the camera are apksim's.
 - Sensors: names and vendors are Goldfish's, the emulator's. No published list with every sensor's name was found.
+- apksim's own device says "apksim" in every name, and has no fingerprint.
 - A Galaxy's `FINGERPRINT`, `ID`, `DISPLAY`, `HOST`, `PRODUCT` and `BOOTLOADER` read "unknown", which some apps' emulator checks look for.
   Samsung publishes a build's incremental and patch level only. Its kernel's name is not published for Android 17 either: `6.6.0-apksim`.
 - `getprop`: `ro.debuggable`, `ro.secure`, `ro.adb.secure`, `service.adb.root` and the serial are apksim's, because its adb is a debuggable device's (the app does not see the serial).
@@ -138,7 +167,8 @@ calls through reflection also give the JVM's.
 ## What was checked
 
 `scripts/check-device-identity.py` (a quick check): every key of every device in attachBaseContext, onCreate and the first
-activity (and the display again after a rotation and a theme change), compared between Java, native code, /proc and `getprop`; `--build` over it; a device without a profile; the serial, refused to the app and there in the
+activity (and the display again after a rotation and a theme change), compared between Java, native code, /proc and `getprop`; `--build` over it; apksim's own device of every kind, on both engines, with the
+names in the banner, Settings and WebView's user agent, and no "robolectric" in anything read; the serial, refused to the app and there in the
 shell, with `--serial` too. `DeviceIdentityTest` and `Target28Test` have the serial's rules for the two targets, and a build of the test app for 27 had
 `Build.SERIAL` by hand. By hand on
 2026-12-22: AIDA64 on `galaxy-a56` and `pixel-10-pro-fold`, cold and warm; `translate-all.java` on the test app changes the 36 classes

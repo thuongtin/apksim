@@ -64,7 +64,7 @@ final class ArmLibcTest {
   private void properties() {
     String text = "Ljava/lang/String;";
     long value = mem.allocate(92);
-    for (String[] p : new String[][] {{"ro.build.display.id", "DISPLAY"}, {"ro.build.id", "ID"}, {"ro.build.fingerprint", "FINGERPRINT"},
+    for (String[] p : new String[][] {{"ro.build.display.id", "DISPLAY"}, {"ro.build.id", "ID"},
         {"ro.product.brand", "BRAND"}, {"ro.product.manufacturer", "MANUFACTURER"}, {"ro.product.model", "MODEL"},
         {"ro.product.device", "DEVICE"}, {"ro.hardware", "HARDWARE"}}) {
       String want = (String) rt.vm.callField("Landroid/os/Build;", p[1], text);
@@ -72,12 +72,16 @@ final class ArmLibcTest {
       if (want.isEmpty() || !want.equals(mem.string(value, 92))) throw new AssertionError(p[0] + ": " + mem.string(value, 92) + ", not " + want);
       if (call("__system_property_find", text(p[0])) == 0) throw new AssertionError(p[0] + " is not found");
     }
+    // Build says "unknown" for a property that is not set: this device's fingerprint.
+    if (!"unknown".equals(rt.vm.callField("Landroid/os/Build;", "FINGERPRINT", text))) throw new AssertionError("a fingerprint");
+    check(0, call("__system_property_get", text("ro.build.fingerprint"), value));
     check(0, call("__system_property_get", text("apksim.no.such.property"), value));
     check(0, call("__system_property_find", text("apksim.no.such.property")));
+    var own = rt.vm.framework.context.buildProperties;
     rt.vm.framework.context.buildProperties = java.util.Map.of("ro.build.display.id", "TEST.123");
     check(8, call("__system_property_get", text("ro.build.display.id"), value));
     if (!"TEST.123".equals(mem.string(value, 92))) throw new AssertionError(mem.string(value, 92));
-    rt.vm.framework.context.buildProperties = java.util.Map.of();
+    rt.vm.framework.context.buildProperties = own;
   }
 
   private void window(long out) {

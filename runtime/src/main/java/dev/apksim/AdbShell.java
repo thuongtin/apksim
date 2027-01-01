@@ -798,12 +798,10 @@ final class AdbShell {
     }
     p.put("ro.build.version.codename", "REL");
     p.put("init.svc.bootanim", booted ? "stopped" : "running");
-    p.put("ro.product.manufacturer", "apksim");
-    p.put("ro.product.brand", "apksim");
-    p.put("ro.product.name", "apksim");
-    p.put("ro.product.model", "apksim_" + d.token());
-    p.put("ro.product.device", "apksim_" + d.token());
-    p.put("ro.hardware", "apksim");
+    // apksim's own device, for what a named one does not say, and in a test run, where the app's Build is Robolectric's.
+    DeviceTable.own(d.kind()).forEach((k, v) -> {
+      if (!v.isEmpty() && !k.startsWith("hw.")) p.put(k, v);
+    });
     p.put("ro.product.cpu.abi", HostOs.apkAbi());
     p.put("ro.product.cpu.abilist", HostOs.apkAbi());
     p.put("ro.product.cpu.abilist64", HostOs.apkAbi());
@@ -818,11 +816,7 @@ final class AdbShell {
     p.put("ro.secure", "0");
     p.put("ro.adb.secure", "0");
     p.put("service.adb.root", "1");
-    p.put("ro.build.type", "userdebug");
-    p.put("ro.build.tags", "test-keys");
-    p.put("ro.build.display.id", "apksim");
-    p.put("ro.build.fingerprint", "apksim/apksim/apksim_" + d.token() + ":REL/apksim/1:userdebug/test-keys");
-    // A named device's identity and --build's, as the app reads them; what nobody published is not there.
+    // The device's identity and --build's, as the app reads them; what nobody published is not there.
     DeviceIdentity.properties().forEach((k, v) -> {
       if (v.isEmpty()) p.remove(k);
       else p.put(k, v);

@@ -28,7 +28,7 @@ else
 fi
 ```
 
-The instance appears in `adb devices` as `apksim_phone`. It speaks adb's transport and sync protocols, so standard
+The instance appears in `adb devices` as `apksim_phone` (model `apksim_Phone` in `adb devices -l`). It speaks adb's transport and sync protocols, so standard
 tools work against it.
 
 **Supported:**

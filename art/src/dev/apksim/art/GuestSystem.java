@@ -80,6 +80,7 @@ final class GuestSystem {
     Properties p = new Properties();
     String release = String.valueOf(vm.callField("Landroid/os/Build$VERSION;", "RELEASE", "Ljava/lang/String;"));
     String model = String.valueOf(vm.callField("Landroid/os/Build;", "MODEL", "Ljava/lang/String;"));
+    String id = String.valueOf(vm.callField("Landroid/os/Build;", "ID", "Ljava/lang/String;"));
     String[] values = {
         "java.vm.name", "Dalvik", "java.vm.vendor", "The Android Project", "java.vm.version", "2.1.0",
         "java.vm.specification.name", "Dalvik Virtual Machine Specification", "java.vm.specification.vendor", "The Android Project",
@@ -90,10 +91,10 @@ final class GuestSystem {
         "java.library.path", "/system/lib64:/system_ext/lib64", "java.boot.class.path", "",
         "java.runtime.name", "Android Runtime", "java.runtime.version", "0.9", "java.net.preferIPv6Addresses", "false",
         "file.separator", "/", "path.separator", ":", "line.separator", "\n", "file.encoding", "UTF-8",
-        "os.name", "Linux", "os.version", "6.6.0-android", "os.arch", vm.natives.abi().equals("arm64-v8a") ? "aarch64" : "x86_64",
+        "os.name", "Linux", "os.version", OwnDevice.KERNEL, "os.arch", vm.natives.abi().equals("arm64-v8a") ? "aarch64" : "x86_64",
         "user.dir", "/", "user.home", "", "user.name", "", "user.language", vm.resources.locale().getLanguage(),
         "user.region", vm.resources.locale().getCountry(), "http.agent",
-        "Dalvik/2.1.0 (Linux; U; Android " + release + "; " + model + ")"};
+        "Dalvik/2.1.0 (Linux; U; Android " + release + "; " + model + " Build/" + id + ")"};
     for (int i = 0; i < values.length; i += 2) p.setProperty(values[i], values[i + 1]);
     return properties = p;
   }
@@ -188,10 +189,10 @@ final class GuestSystem {
     t.on(SYSTEM, "setIn(Ljava/io/InputStream;)V", (vm, self, a) -> { vm.system.in = (InputStream) vm.bridge.toHost(a[0], InputStream.class); return null; });
 
     t.on(RUNTIME, "getRuntime()Ljava/lang/Runtime;", (vm, self, a) -> vm.runtime);
-    t.on(RUNTIME, "availableProcessors()I", (vm, self, a) -> Runtime.getRuntime().availableProcessors());
-    t.on(RUNTIME, "freeMemory()J", (vm, self, a) -> Runtime.getRuntime().freeMemory());
-    t.on(RUNTIME, "totalMemory()J", (vm, self, a) -> Runtime.getRuntime().totalMemory());
-    t.on(RUNTIME, "maxMemory()J", (vm, self, a) -> Runtime.getRuntime().maxMemory());
+    t.on(RUNTIME, "availableProcessors()I", (vm, self, a) -> OwnDevice.processors(vm));
+    t.on(RUNTIME, "freeMemory()J", (vm, self, a) -> OwnDevice.freeMemory(vm));
+    t.on(RUNTIME, "totalMemory()J", (vm, self, a) -> OwnDevice.totalMemory(vm));
+    t.on(RUNTIME, "maxMemory()J", (vm, self, a) -> OwnDevice.maxMemory(vm));
     t.on(RUNTIME, "gc()V", (vm, self, a) -> { System.gc(); return null; });
     t.on(RUNTIME, "runFinalization()V", (vm, self, a) -> { System.gc(); return null; });
     t.on(RUNTIME, "exit(I)V", (vm, self, a) -> { vm.system.shutdown((int) a[0]); return null; });

@@ -4,7 +4,7 @@ package android.os;
 public final class SystemProperties {
   private SystemProperties() {}
 
-  // Explicit launch identity, shared with adb shell getprop. null keeps this device's usual defaults.
+  // The device's identity, --build's and --prop's over it, as adb shell getprop has them. null for one that is not set.
   private static native String configured(String key);
 
   private static String known(String key) {
@@ -12,22 +12,7 @@ public final class SystemProperties {
     if (value != null) return value;
     switch (key) {
       case "ro.build.version.sdk": return String.valueOf(Build.VERSION.SDK_INT);
-      case "ro.build.version.release": return Build.VERSION.RELEASE;
-      case "ro.build.version.incremental": return Build.VERSION.INCREMENTAL;
       case "ro.build.version.codename": return Build.VERSION.CODENAME;
-      case "ro.build.version.security_patch": return Build.VERSION.SECURITY_PATCH;
-      case "ro.build.fingerprint": return Build.FINGERPRINT;
-      case "ro.build.display.id": return Build.DISPLAY;
-      case "ro.build.id": return Build.ID;
-      case "ro.build.type": return Build.TYPE;
-      case "ro.build.tags": return Build.TAGS;
-      case "ro.product.model": return Build.MODEL;
-      case "ro.product.manufacturer": return Build.MANUFACTURER;
-      case "ro.product.brand": return Build.BRAND;
-      case "ro.product.device": return Build.DEVICE;
-      case "ro.product.name": return Build.PRODUCT;
-      case "ro.product.board": return Build.BOARD;
-      case "ro.hardware": return Build.HARDWARE;
       case "ro.product.cpu.abi": return Build.SUPPORTED_ABIS[0];
       case "ro.product.cpu.abilist": return String.join(",", Build.SUPPORTED_ABIS);
       default: return "";

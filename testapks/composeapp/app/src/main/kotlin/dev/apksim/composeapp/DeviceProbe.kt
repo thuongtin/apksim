@@ -8,25 +8,34 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.display.DisplayManager
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.GLES20
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.SecurityStateManager
+import android.provider.Settings
+import android.telephony.TelephonyManager
 import android.util.DisplayMetrics
 import android.util.Log
 import android.view.Display
 import android.view.WindowManager
+import android.webkit.WebSettings
 import java.io.File
+import java.lang.reflect.Modifier
 
 /**
  * Every way this app has to ask what device it is on, logged as "STAGE SURFACE KEY=VALUE" lines. With
- * `--jvm -Ddev.apksim.testapp.device_probe=true` (apksim only) ComposeApp runs it in attachBaseContext, in
+ * `--env DEVICE_PROBE=true` (either engine) or `--jvm -Ddev.apksim.testapp.device_probe=true` ComposeApp runs it in attachBaseContext, in
  * onCreate and with the first activity as it resumes, and scripts/check-device-identity.py compares the surfaces with
  * one another and with the device's table.
  */
 object DeviceProbe {
-  const val ASKED = "dev.apksim.testapp.device_probe"
+  private const val ASKED = "dev.apksim.testapp.device_probe"
   private const val TAG = "DeviceProbe"
+
+  fun asked() = System.getenv("DEVICE_PROBE").toBoolean() || System.getProperty(ASKED).toBoolean()
 
   private val PROPERTIES = listOf(
     "ro.product.brand", "ro.product.manufacturer", "ro.product.model", "ro.product.name", "ro.product.device",
@@ -92,6 +101,14 @@ object DeviceProbe {
       "ro.build.version.incremental" to Build.VERSION.INCREMENTAL,
       "ro.build.version.security_patch" to Build.VERSION.SECURITY_PATCH, "ro.bootloader" to Build.BOOTLOADER,
     ).forEach { (key, value) -> line("build", key, value) }
+    // And every text field of Build, those no line above names too.
+    for (type in listOf(Build::class.java, Build.VERSION::class.java)) {
+      for (field in type.fields) {
+        if (!Modifier.isStatic(field.modifiers) || field.type != String::class.java) continue
+        line("fields", (if (type == Build::class.java) "" else "VERSION.") + field.name, field.get(null))
+      }
+    }
+    line("fields", "RADIO", Build.getRadioVersion())
     val get = Class.forName("android.os.SystemProperties").getMethod("get", String::class.java)
     for (key in PROPERTIES) {
       line("systemproperties", key, get.invoke(null, key))
@@ -145,7 +162,51 @@ object DeviceProbe {
       val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
       line("battery", "level", battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1))
     }
+    if (stage == "activity") others(context)
     Log.i(TAG, "$stage done")
+  }
+
+  /** What an app asks for once it runs: each on its own, so that one an engine lacks does not take the others with it. */
+  private fun others(context: Context) {
+    fun line(surface: String, key: String, value: () -> Any?) {
+      Log.i(TAG, "activity $surface $key=${try { value() ?: "<null>" } catch (e: Throwable) { "<$e>" }}")
+    }
+    line("settings", "device_name") { Settings.Global.getString(context.contentResolver, "device_name") }
+    line("settings", "bluetooth_name") { Settings.Secure.getString(context.contentResolver, "bluetooth_name") }
+    line("webview", "user.agent") { WebSettings.getDefaultUserAgent(context) }
+    line("package", "features") {
+      context.packageManager.systemAvailableFeatures.mapNotNull { it.name }.sorted().joinToString(",")
+    }
+    val phone = context.getSystemService(TelephonyManager::class.java)
+    line("telephony", "type") { phone?.phoneType }
+    line("telephony", "operator") { phone?.networkOperatorName }
+    line("telephony", "numeric") { phone?.networkOperator }
+    line("telephony", "sim.state") { phone?.simState }
+    line("telephony", "manufacturer.code") { phone?.manufacturerCode }
+    val gl = try { gl() } catch (e: Throwable) { listOf("<$e>") }
+    line("gl", "vendor") { gl[0] }
+    line("gl", "renderer") { gl.getOrNull(1) }
+    line("gl", "version") { gl.getOrNull(2) }
+  }
+
+  /** The vendor, renderer and version of OpenGL ES, in a context of its own over a 1x1 buffer. */
+  private fun gl(): List<String?> {
+    val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+    EGL14.eglInitialize(display, IntArray(2), 0, IntArray(2), 1)
+    val configs = arrayOfNulls<EGLConfig>(1)
+    EGL14.eglChooseConfig(display, intArrayOf(EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT, EGL14.EGL_SURFACE_TYPE,
+      EGL14.EGL_PBUFFER_BIT, EGL14.EGL_NONE), 0, configs, 0, 1, IntArray(1), 0)
+    val context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT,
+      intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0)
+    val surface = EGL14.eglCreatePbufferSurface(display, configs[0], intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0)
+    EGL14.eglMakeCurrent(display, surface, surface, context)
+    try {
+      return listOf(GLES20.GL_VENDOR, GLES20.GL_RENDERER, GLES20.GL_VERSION).map(GLES20::glGetString)
+    } finally {
+      EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+      EGL14.eglDestroySurface(display, surface)
+      EGL14.eglDestroyContext(display, context)
+    }
   }
 
   /** The display as the app can ask for it; see [logFirstActivity] for when. */

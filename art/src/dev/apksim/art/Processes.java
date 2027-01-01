@@ -82,7 +82,8 @@ final class Processes {
       case "isLowRamDevice()Z", "isBackgroundRestricted()Z", "isRunningInTestHarness()Z", "isRunningInUserTestHarness()Z", "isUserAMonkey()Z",
            "isInLockTaskMode()Z", "getLockTaskModeState()I" -> { return 0; }
       case "isLowMemoryKillReportSupported()Z" -> { return 1; }
-      case "getMemoryClass()I", "getLargeMemoryClass()I" -> { return (int) (Runtime.getRuntime().maxMemory() >>> 20); }
+      case "getMemoryClass()I" -> { return (int) (OwnDevice.heap(vm, "heapgrowthlimit") >>> 20); }
+      case "getLargeMemoryClass()I" -> { return (int) (OwnDevice.heap(vm, "heapsize") >>> 20); }
       case "getLauncherLargeIconDensity()I" -> { return 480; }
       case "getLauncherLargeIconSize()I" -> { return 96; }
       case "getDeviceConfigurationInfo()Landroid/content/pm/ConfigurationInfo;" -> {
@@ -106,7 +107,7 @@ final class Processes {
         // Same 8 GiB phone and heap accounting as ShadowSimActivityManager on the default engine.
         Runtime heap = Runtime.getRuntime();
         long available = Math.max(432 * MB, 4600 * MB - (heap.totalMemory() - heap.freeMemory()));
-        ((Obj) a[0]).fields = new HashMap<>(Map.of("advertisedMem", 8192 * MB, "totalMem", 7600 * MB,
+        ((Obj) a[0]).fields = new HashMap<>(Map.of("advertisedMem", OwnDevice.advertisedMb(vm) * MB, "totalMem", OwnDevice.memoryKb(vm) << 10,
             "availMem", available, "freeMem", Math.max(216 * MB, available - 2600 * MB),
             "threshold", 216 * MB, "lowMemory", 0));
         return null;

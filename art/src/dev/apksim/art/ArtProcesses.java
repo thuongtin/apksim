@@ -550,6 +550,7 @@ final class ArtProcesses implements AutoCloseable {
     String cp = System.getProperty("java.class.path");
     cmd.add("-cp");
     cmd.add(cp);
+    cmd.add("-D" + DeviceIdentity.CHILD_KIND + "=" + vm.framework.context.deviceKind);
     cmd.add("dev.apksim.art.Main");
     cmd.add("--engine");
     cmd.add("art");

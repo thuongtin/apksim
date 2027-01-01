@@ -185,13 +185,13 @@ final class GuestOs {
           Descriptors.Fd fd = Descriptors.of(vm).get(Integer.parseInt(link.substring(link.lastIndexOf('/') + 1)));
           yield fd == null ? null : fd.path;
         }
-        case "configuration(I)J" -> ArmLibc.configuration((int) a[0]);
+        case "configuration(I)J" -> ArmLibc.configuration(vm, (int) a[0]);
         case "variable(" + S + S + "Z)" + S -> {
           if ((int) a[2] != 0) vm.system.variable((String) a[0], (String) a[1]);
           yield vm.system.variable((String) a[0]);
         }
         case "variables()[" + S -> vm.system.variables().entrySet().stream().map(e -> e.getKey() + "=" + e.getValue()).toArray(String[]::new);
-        case "names()[" + S -> new String[]{"Linux", "localhost", "6.6.0-android15", "#1 SMP PREEMPT", vm.natives.abi().equals("arm64-v8a") ? "aarch64" : "x86_64"};
+        case "names()[" + S -> new String[]{"Linux", "localhost", OwnDevice.KERNEL, "#1 SMP PREEMPT", vm.natives.abi().equals("arm64-v8a") ? "aarch64" : "x86_64"};
         case "signal(II)I" -> {
           int pid = (int) a[0], signal = (int) a[1];
           if (signal < 0 || signal > 64) yield -INVAL;

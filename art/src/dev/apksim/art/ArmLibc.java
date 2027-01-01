@@ -174,7 +174,7 @@ final class ArmLibc {
   // and clears the tail of a larger cpu_set_t. No host thread's actual affinity is queried.
   private long affinity(int pid, long length, long mask) {
     if (pid != 0 && pid != rt.vm.threads.tid() && pid != ProcessHandle.current().pid()) return -3;
-    int count = Runtime.getRuntime().availableProcessors();
+    int count = OwnDevice.processors(rt.vm);
     int bytes = ((count + 63) / 64) * 8;
     if (length < bytes || (length & 7) != 0) return -22;
     if (mask == 0) return -14;
@@ -512,7 +512,7 @@ final class ArmLibc {
     return 1;
   }
 
-  static long configuration(int key) { // sysconf
+  static long configuration(Vm vm, int key) { // sysconf
     return switch (key) {
       case 0x00 -> 131072; // _SC_ARG_MAX
       case 0x06 -> 100;    // _SC_CLK_TCK
@@ -541,8 +541,8 @@ final class ArmLibc {
       case 0x4c -> 16384;  // _SC_THREAD_STACK_MIN
       case 0x4d -> 2048;   // _SC_THREAD_THREADS_MAX
       case 0x4e -> 32;     // _SC_TTY_NAME_MAX
-      case 0x60, 0x61 -> Runtime.getRuntime().availableProcessors();
-      case 0x62 -> 7600 * 256;
+      case 0x60, 0x61 -> OwnDevice.processors(vm);
+      case 0x62 -> OwnDevice.memoryKb(vm) / 4;
       case 0x63 -> 3800 * 256;
       case 0x94 -> 64;     // L1 data cache line
       default -> -1;
@@ -629,7 +629,7 @@ final class ArmLibc {
         return 0;
       };
       case "sysinfo" -> (cpu, s) -> {
-        long at = cpu.x[0], total = 7600L << 20, free = 3800L << 20; // as /proc/meminfo
+        long at = cpu.x[0], total = OwnDevice.memoryKb(rt.vm) << 10, free = 3800L << 20; // as /proc/meminfo
         m.put(at, new byte[112]);
         m.write(at, 8, java.lang.management.ManagementFactory.getRuntimeMXBean().getUptime() / 1000 + 60);
         m.write(at + 32, 8, total);
@@ -773,12 +773,12 @@ final class ArmLibc {
         return 0;
       };
       case "uname" -> (cpu, s) -> {
-        String[] fields = {"Linux", "localhost", "6.6.0-android15", "#1 SMP PREEMPT", "aarch64", "(none)"};
+        String[] fields = {"Linux", "localhost", OwnDevice.KERNEL, "#1 SMP PREEMPT", "aarch64", "(none)"};
         m.fill(cpu.x[0], 65 * 6, 0);
         for (int i = 0; i < 6; i++) m.put(cpu.x[0] + 65L * i, fields[i].getBytes(StandardCharsets.UTF_8));
         return 0;
       };
-      case "sysconf" -> (cpu, s) -> { long r = configuration((int) cpu.x[0]); return r < 0 ? fail(cpu, 22) : r; };
+      case "sysconf" -> (cpu, s) -> { long r = configuration(rt.vm, (int) cpu.x[0]); return r < 0 ? fail(cpu, 22) : r; };
       case "pathconf", "fpathconf" -> (cpu, s) -> switch ((int) cpu.x[1]) { case 3 -> 255; case 4 -> 4096; default -> fail(cpu, 22); };
       case "getpagesize" -> (cpu, s) -> 4096;
       case "getauxval" -> (cpu, s) -> auxiliary((int) cpu.x[0]);

@@ -109,7 +109,8 @@ The flight recorder (`--rec`, `--rec-window`, `--rec-checkpoint`, `--rec-crash-d
 When a redaction pattern matches the reproduction command, `repro.sh` omits the command and exits 1.
 Redaction covers text, so check screenshots separately before sharing a bundle.
 
-Set device declarations before app startup with `--feature NAME`, `--feature NAME=false` and
+The app runs on apksim's own device ("apksim Phone", "apksim TV"...), the same one as in the default engine; a named
+`--device` gives this engine its screen only. Set device declarations before app startup with `--feature NAME`, `--feature NAME=false` and
 `--build MODEL=SimPhone`. Repeat options to set other fields, including `TIME` in milliseconds
 and `VERSION.SECURITY_PATCH`. The last value wins. The API level stays fixed. Use `--serial VALUE`
 for a simulated serial: `ro.serialno` in `adb shell getprop`, and `Build.SERIAL` for an app that

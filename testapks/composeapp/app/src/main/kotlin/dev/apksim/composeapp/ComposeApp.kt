@@ -47,7 +47,7 @@ open class ComposeApp : Application() {
     brightnessAtAttach = try { Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) } catch (e: Settings.SettingNotFoundException) { null }
     statAtAttach = readProc("stat")
     abisAtAttach = Build.SUPPORTED_ABIS.toList()
-    if (System.getProperty(DeviceProbe.ASKED).toBoolean()) DeviceProbe.log("attach", base)
+    if (DeviceProbe.asked()) DeviceProbe.log("attach", base)
     slotAtAttach = SlotStateActivity.describe(base)
     startsAtAttach = SlotStateActivity.countStart(base)
     dataAtAttach = SlotStateActivity.describeData(base)
@@ -79,7 +79,7 @@ open class ComposeApp : Application() {
   @SuppressLint("HardwareIds", "MissingPermission")
   override fun onCreate() {
     super.onCreate()
-    if (System.getProperty(DeviceProbe.ASKED).toBoolean()) {
+    if (DeviceProbe.asked()) {
       DeviceProbe.log("create", this)
       DeviceProbe.logFirstActivity(this)
     }
@@ -107,7 +107,7 @@ open class ComposeApp : Application() {
     Log.i("ComposeApp", "identity: serial=$serialAtCreate SERIAL=${Build.SERIAL} camera.any=$cameraAnyAtCreate " +
         "model=$modelAtCreate release=${Build.VERSION.RELEASE} bluetooth=$bluetoothOnAtCreate")
     // apksim's `--prop debug.apksim.launch=VALUE` (scripts/prop-check.py reads the line); native code sees the same.
-    // Only in apksim's default engine: the ART one has no --prop, nor native code without --allow-native.
+    // Native code is asked only for one that is set: the ART engine has none without --allow-native.
     propAtCreate = launchProperty()
     if (propAtCreate != "") {
       Log.i("ComposeApp", "property: java=[$propAtCreate] native=[${PropertyFixture.read("debug.apksim.launch")?.get(0)}] brand=${Build.BRAND} init=${propAtInit == propAtCreate} " +
@@ -293,7 +293,7 @@ open class ComposeApp : Application() {
     @Volatile var propAtCreate = ""
     /** The same in this class's static initializer, before there is an Application. */
     val propAtInit = launchProperty()
-    private fun launchProperty() = if (Build.FINGERPRINT == "robolectric") systemProperty("debug.apksim.launch") else ""
+    private fun launchProperty() = systemProperty("debug.apksim.launch")
     /** "available" once the callback listenForTheNetwork registered heard of a network. */
     val startupNetwork = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     /** What a default callback and a connectivity/Wi-Fi receiver registered in onCreate heard, in order. */

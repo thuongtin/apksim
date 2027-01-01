@@ -8,6 +8,8 @@
 # in device-profiles.md), unpublished (looked for and not found: no value, the app reads "unknown" or nothing).
 # The catalogue's devices (DeviceCatalog) also have configured (an open Android build for the device sets it) and assumed
 # (apksim's own default, not a figure of the device); neither is for this file.
+# own is for the groups "+apksim" and "+apksim-KIND" at the end alone: what apksim's own device says of itself, the one a
+# launch has that names no device of the lists. No real device takes a line of theirs.
 # A value is never made up, and a fingerprint is only ever a whole Android 17 build's own.
 @ota-rango	https://dl.google.com/dl/android/aosp/rango-ota-cp2a.260605.012-a920c8dd.zip (Google, developers.google.com/android/ota: vendor/build.prop, the kernel's version string)
 @spec-rango	https://store.google.com/product/pixel_10_pro_fold_specs
@@ -29,6 +31,8 @@
 @lineageos	https://github.com/LineageOS (Apache-2.0; the device's own tree, android_device_*: power_profile.xml and config_defaultPeakRefreshRate, the rate it goes up to by default; the file and commit of each value: scripts/device-figures.tsv)
 @androidsdk	https://android.googlesource.com/platform/tools/base/+/cccf1d3ddfff6799912de45ad2e4c54cfffe210c/sdklib/src/main/resources/com/android/sdklib/devices/nexus.xml (Apache-2.0; Google's definitions of its own devices)
 @apksim	apksim's own default, the same for every device whose figure was not found: not a figure of the device
+@device	apksim's own simulated device: what it says it is, and the figures it simulates
+@framework	system/build.prop of the android-all jar apksim runs (scripts/setup.sh): the framework's own build
 
 # Pixel 10 Pro Fold: all but the last lines from the vendor image of Google's own Android 17 release.
 pixel-10-pro-fold	ro.product.brand	google	published	ota-rango
@@ -182,3 +186,55 @@ galaxy-z-flip7	hw.mem.kb	11478516	inferred	playcatalog
 galaxy-z-flip7	hw.mem.advertised.mb	12288	published	spec-flip7
 galaxy-z-flip7	hw.battery.mah	4300	published	spec-flip7
 galaxy-z-flip7	hw.refresh.hz	120	published	spec-flip7
+
+# apksim's own device: who every launch is that names none of the devices above (phone, tablet, a WxH...). It says it is apksim
+# and borrows no product's name. It has no fingerprint, because nobody certified its build, and no refresh rate of its own: the host's.
++apksim	ro.product.brand	apksim	own	device
++apksim	ro.product.manufacturer	apksim	own	device
++apksim	ro.product.name	apksim	own	device
++apksim	ro.product.board	apksim	own	device
++apksim	ro.hardware	apksim	own	device
++apksim	ro.board.platform	apksim	own	device
++apksim	ro.soc.manufacturer	apksim	own	device
++apksim	ro.soc.model	apksim	own	device
++apksim	ro.product.first_api_level	37	own	device
++apksim	ro.build.id	CLR2.260407.049	published	framework
++apksim	ro.build.display.id	CLR2.260407.049	published	framework
++apksim	ro.build.type	user	own	device
++apksim	ro.build.tags	release-keys	own	device
++apksim	ro.build.user	apksim	own	device
++apksim	ro.build.host	apksim	own	device
++apksim	ro.build.version.incremental	1	own	device
++apksim	ro.build.version.security_patch	2026-06-05	published	framework
++apksim	ro.build.fingerprint		unpublished	device
++apksim	ro.bootloader		unpublished	device
++apksim	ro.build.date.utc	1791779392	own	device
++apksim	dalvik.vm.heapstartsize	8m	own	device
++apksim	dalvik.vm.heapgrowthlimit	256m	own	device
++apksim	dalvik.vm.heapsize	512m	own	device
++apksim	dalvik.vm.heapmaxfree	16m	own	device
++apksim	hw.cpus	8	own	device
++apksim	hw.mem.kb	7782400	own	device
++apksim	hw.mem.advertised.mb	8192	own	device
++apksim	hw.battery.mah	4000	own	device
++apksim-phone	include	+apksim		
++apksim-phone	ro.product.model	apksim Phone	own	device
++apksim-phone	ro.product.device	apksim_phone	own	device
++apksim-foldable	include	+apksim		
++apksim-foldable	ro.product.model	apksim Foldable	own	device
++apksim-foldable	ro.product.device	apksim_foldable	own	device
++apksim-tablet	include	+apksim		
++apksim-tablet	ro.product.model	apksim Tablet	own	device
++apksim-tablet	ro.product.device	apksim_tablet	own	device
++apksim-desktop	include	+apksim		
++apksim-desktop	ro.product.model	apksim Desktop	own	device
++apksim-desktop	ro.product.device	apksim_desktop	own	device
++apksim-tv	include	+apksim		
++apksim-tv	ro.product.model	apksim TV	own	device
++apksim-tv	ro.product.device	apksim_tv	own	device
++apksim-watch	include	+apksim		
++apksim-watch	ro.product.model	apksim Watch	own	device
++apksim-watch	ro.product.device	apksim_watch	own	device
++apksim-auto	include	+apksim		
++apksim-auto	ro.product.model	apksim Automotive	own	device
++apksim-auto	ro.product.device	apksim_auto	own	device

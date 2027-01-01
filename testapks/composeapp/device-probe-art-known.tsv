@@ -1,7 +1,7 @@
 # KEY	CONTEXTS	the ART engine's value	reason. What differs from device-probe-api37.tsv there, checked by scripts/art-check.py when the probe app is built.
 # A fix makes its line fail the check: delete the line. The format is that of device-probe-known.tsv.
+build.FINGERPRINT	app,activity	unknown	(b) by design: apksim's own device has no fingerprint (docs/internals/device-profiles.md)
 build.RADIO	app,activity	null	(b) no SIM or connected phone service
-build.SOC_MODEL	app,activity	unknown	(b) by design: this device's own Build values
 codec.aac.decoder	app,activity	false	linux: (b) no codecs: an app hears that none is installed
 codec.aac.encoder	app,activity	false	linux: (b) no codecs: an app hears that none is installed
 codec.count	app,activity	0	linux: (b) no codecs: an app hears that none is installed
@@ -25,6 +25,7 @@ obj.serviceState.getState	app,activity	>0	(b) no SIM or serving cell on the simu
 obj.signalStrength.getCellSignalStrengths	app,activity	empty	(b) no SIM or serving cell on the simulated phone
 obj.signalStrength.getLevel	app,activity	0	(b) no SIM or serving cell on the simulated phone
 settings.global.animator_duration_scale	app,activity	non-null	(b) the setting has its default written down and may be read
+static.Build.getFingerprintedPartitions	app,activity	empty	(b) by design: apksim's own device has no fingerprint, so no partition has one
 static.Build.getRadioVersion	app,activity	null	(b) no SIM or connected phone service
 static.SmsManager.getDefaultSmsSubscriptionId	app,activity	<0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network
 static.SubscriptionManager.getActiveDataSubscriptionId	app,activity	<0	(b) no SIM and no telephony service: the emulator has a simulated SIM with a network

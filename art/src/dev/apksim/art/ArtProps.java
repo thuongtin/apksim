@@ -59,15 +59,17 @@ final class ArtProps {
   }
 
   /** Adds Build fields derived from {@code --prop} before explicit {@code --build} overrides are applied. */
-  void applyBuildFields(Map<String, Object> fields) {
-    if (values.isEmpty()) return;
+  void applyBuildFields(Map<String, Object> fields) { buildFields(values, fields); }
+
+  /** The Build fields that Android reads from these properties; an empty one reads "unknown". */
+  static void buildFields(Map<String, String> values, Map<String, Object> fields) {
     values.forEach((name, value) -> {
       String field = buildField(name);
       if (field == null) return;
       if (field.equals("SUPPORTED_ABIS") || field.equals("SUPPORTED_32_BIT_ABIS") || field.equals("SUPPORTED_64_BIT_ABIS")) {
         fields.put(field, Arrays.stream(value.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toArray(String[]::new));
       } else {
-        fields.put(field, value);
+        fields.put(field, value.isEmpty() ? "unknown" : value);
       }
     });
     String date = values.get("ro.build.date.utc");
