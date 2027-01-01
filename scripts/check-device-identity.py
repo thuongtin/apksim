@@ -401,7 +401,8 @@ def main():
             for w in wrong:
                 print("       " + w)
         if on_webkit:
-            wrong = page_differences(on_webkit.result()[0], workers=False)
+            stages = on_webkit.result()[0]
+            wrong = page_differences(stages, workers=False) if stages["activity"] else ["the app did not answer"]
             check(not wrong, f"galaxy-z-flip7, its WebViews on the Mac's WebKit: the device's processors {wrong or ''}")
         for d, launch in ((named[0], given), ("apksim's own device", own_given)):
             stages, props, banner = launch.result()
