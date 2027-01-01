@@ -186,7 +186,7 @@ final class WebBridge {
           set(w, o);
           for (let i = 0; i < methods.length; i++) {
             const m = methods[i];
-            define(fn, m, {enumerable: true, configurable: true, writable: true, value: function() {
+            define(fn, m, data(function() {
               const a = [], k = me + ++n;
               for (let j = 0; j < arguments.length; j++) a[j] = arg(arguments[j]);
               raw(str({k, o, m, a}));
@@ -197,7 +197,7 @@ final class WebBridge {
               if (r.o !== undefined) return wrap(r.o, r.m);
               if (r.n !== undefined) return +r.n;
               return r.v;
-            }});
+            }));
           }
           return w;
         };

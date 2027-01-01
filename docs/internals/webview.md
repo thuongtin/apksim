@@ -173,8 +173,9 @@ ART also needs `--engine art --webview offline`.
   prototype, so what a page puts on `Object.prototype` (a `get`, a `value`) is neither a trap nor an attribute, and the
   list of keys is built with defines, not assignments, which a setter on `Array.prototype` would take. Checked:
   `aJavascriptInterfaceRefusesAFreezeAndTakesAProxy` (WebKit, and on ART in the guest check), the fixture's `scripts`
-  step (Chromium) and ART's `WebViewTest`; and the app's page with Chromium, which draws and whose own back arrow
-  closes it. Not done: the text of the TypeError differs from V8's; a define over a method that asks for
+  step (Chromium) and ART's `WebViewTest`; and a legal page of a large app with Chromium, which draws in full with no
+  uncaught TypeError (the page catches the freeze's, as its script does on a device). Not measured with this version:
+  that app's help page and the back arrow the page draws, which the first version of the fix made work. Not done: the text of the TypeError differs from V8's; a define over a method that asks for
   `configurable: false` throws here (not measured on a device); and, as before this change, a method called with another `this` (`f = x.add; f()`,
   `Object.create(x).add()`) answers here, and on a device throws "invoked on a non-injected object"; `new x.add()`
   does not throw; a frame made by script sees the object.
