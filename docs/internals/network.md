@@ -147,7 +147,8 @@ changes the next request, and a `User-Agent` of the app's own is the only one se
   `GuestHttp`, for hosts a rule answers, was right already.
 
 Not done: an app that changes `http.agent` and then calls `addRequestProperty` sends both on the default engine; and there, a request that the
-JDK opens itself (`URL.getContent`, a parser given an address) before the app's first connection of its own still says `Java/24.0.2`, as that connection is what writes the field. Cronet and OkHttp name themselves.
+JDK opens itself (`URL.getContent`, a parser given an address) before the app's first connection of its own still says `Java/24.0.2`, as that connection is what writes the field,
+and later says what was written then, whatever the app has made of `http.agent` since. Cronet and OkHttp name themselves.
 
 ## Network (record, replay, conditions)
 docs/network.md is the spec. `--network record FILE` captures every HTTP(S) exchange into a HAR (bodies, headers,

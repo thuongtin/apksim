@@ -6,7 +6,7 @@
 - Behavior to keep:
   - `navigator.platform` is "Linux aarch64" and `navigator.deviceMemory` Chromium's rounding of the device's memory for Android (1 to 8, secure origins only): pages and frames on both
     engines, workers on the Chromium engine only. A site that asks for the memory as a header gets the same number.
-  - A request without a User-Agent says `http.agent` as it is at that moment, on both engines. An app's own is the only one sent, with `addRequestProperty` too, and an
+  - A request without a User-Agent says `http.agent` as it is at that moment, on both engines (on the default one, not where the JDK opens the address itself: network.md). An app's own is the only one sent, with `addRequestProperty` too, and an
     app that set none finds none in `getRequestProperties`. On ART that holds for `URL.openStream`, `URL.getContent` and a parser given an address as well.
 - Touches:
   - Upstream files changed:

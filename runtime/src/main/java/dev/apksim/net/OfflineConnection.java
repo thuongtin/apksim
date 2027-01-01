@@ -55,7 +55,7 @@ final class OfflineConnection {
       if (real() != null) return real();
       HttpURLConnection me = self();
       if (Net.conditions.offline()) throw failure(me.getURL());
-      HttpURLConnection c = (HttpURLConnection) (proxy() == null ? Net.openConnection(me.getURL()) : Net.openConnection(me.getURL(), proxy()));
+      HttpURLConnection c = (HttpURLConnection) Net.opened(me.getURL(), proxy());
       c.setRequestMethod(me.getRequestMethod());
       c.setDoInput(me.getDoInput());
       c.setDoOutput(me.getDoOutput());
@@ -66,12 +66,7 @@ final class OfflineConnection {
       c.setReadTimeout(me.getReadTimeout());
       c.setInstanceFollowRedirects(me.getInstanceFollowRedirects());
       for (Map.Entry<String, List<String>> h : me.getRequestProperties().entrySet()) {
-        boolean first = true;  // replaces what opening the connection put there (HttpAgent)
-        for (String v : h.getValue()) {
-          if (first) c.setRequestProperty(h.getKey(), v);
-          else c.addRequestProperty(h.getKey(), v);
-          first = false;
-        }
+        for (String v : h.getValue()) c.addRequestProperty(h.getKey(), v);
       }
       streaming(c);
       real(c);

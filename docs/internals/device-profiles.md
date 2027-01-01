@@ -113,7 +113,7 @@ counted the Mac's. In a test run `/proc/cpuinfo` names a processor, as it did be
   `maxMemory` without an OutOfMemoryError.
 - **Threads the JVM sizes for itself** go by the Mac's processors: `ForkJoinPool.commonPool` has 29 threads where the Mac has 30 processors. Only what asks for the number gets the device's.
 - **A WebView's `navigator.hardwareConcurrency`** is the device's in pages and frames, and in workers on the Chromium engine; WebKit's workers have WebKit's own (webview.md).
-  `navigator.deviceMemory` and `navigator.platform` likewise: the device's memory, 8 at most as on any phone, and "Linux aarch64". In a test run the processors and the memory are the Mac's, and the platform the device's.
+  `navigator.deviceMemory` and `navigator.platform` likewise: the device's memory, 8 at most as on any phone, and "Linux aarch64". In a test run the processors and the memory are the Mac's (WebKit has no `deviceMemory` then), and the platform the device's.
 - **The refresh rate** is the panel's highest, at most `--max-fps`.
 - **The battery** is one number however an app asks, in a launch without a device and in a test run too: 4,000 mAh there. `PowerProfile` said
   2 mAh, the framework's template, while `BatteryManager` counted from 4,000.

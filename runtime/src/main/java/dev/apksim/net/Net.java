@@ -1298,7 +1298,8 @@ public final class Net {
     return HttpAgent.named(opened(u, p));
   }
 
-  private static URLConnection opened(URL u, Proxy p) throws IOException {
+  /** Without the name HttpAgent gives it: for a connection that takes over the request properties of one that has it. */
+  static URLConnection opened(URL u, Proxy p) throws IOException {
     String proto = u.getProtocol();
     String host = u.getHost();
     if (TabRelay.on && TabRelay.isHost(host)) {
