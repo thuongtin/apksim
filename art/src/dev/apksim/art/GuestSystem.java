@@ -10,8 +10,8 @@ final class GuestSystem {
   private static final String SYSTEM = "Ljava/lang/System;", RUNTIME = "Ljava/lang/Runtime;", BUILDER = "Ljava/lang/ProcessBuilder;";
   static final Map<String, String> ENV = Map.of("ANDROID_ROOT", "/system", "ANDROID_DATA", "/data",
       "ANDROID_STORAGE", "/storage", "EXTERNAL_STORAGE", "/storage/emulated/0", "ANDROID_ASSETS", "/system/app",
-      "ANDROID_BOOTLOGO", "1", "PATH", "/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/system_ext/bin:"
-          + "/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin");
+      "ANDROID_BOOTLOGO", "1", "PATH", "/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/apex/com.android.virt/bin:"
+          + "/system_ext/bin:/system/bin:/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin");
   private final Vm vm;
   private Properties properties;
   private final Map<String, String> variables = start();

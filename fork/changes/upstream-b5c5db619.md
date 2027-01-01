@@ -17,10 +17,16 @@
     that names its own.
   - `scripts/art-guest-check.py` names `criticalNativesOfManyArgumentsAreCalled`: the fork passes as many arguments as
     a method can have, so upstream's refusal test is not here.
+  - The app's `PATH` is the device's, defined once (`OsEnv.PATH`) for `getenv` and for the programs it runs; one the
+    launch passed with `--env` stays as written. Upstream writes the device's over a passed one.
+  - `apksim instance` takes `--device xr` and `glasses`, as the launcher does.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/health/ShadowSimPackageManager.java`: `boundTargetSdk`
-    - `runtime/src/main/java/dev/apksim/AppExec.java`, `AppPrograms.java`: `printenv`, `nice`
+    - `runtime/src/main/java/dev/apksim/AppExec.java`, `AppPrograms.java`: `printenv`, `nice`, one `PATH`
+    - `runtime/src/main/java/dev/apksim/OsEnv.java`: a passed `PATH`
+    - `art/src/dev/apksim/art/GuestSystem.java`: `/apex/com.android.virt/bin` in `PATH`
+    - `scripts/instance.py`: `xr`, `glasses`
     - `runtime/src/main/java/dev/apksim/Device.java`, `runtime/src/main/resources/dev/apksim/devices.tsv`: density rounding, the new kinds
     - `art/src/dev/apksim/art/JdkHttp.java`, `GuestNet.java`: the agent
     - `art/src/runtime-sources.args`: `DeviceTable.java`

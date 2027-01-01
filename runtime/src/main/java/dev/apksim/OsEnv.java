@@ -65,7 +65,7 @@ public final class OsEnv {
     dropMacValues(map, AppProperties.hostProperty("user.home"), AppProperties.hostProperty("user.name"));
     map.putAll(passed);
     // Match what Android's init gives every app process and what native/bionic_common.c supplies.
-    map.put("PATH", PATH);
+    if (!passed.containsKey("PATH")) map.put("PATH", PATH);  // A PATH the launch passed (--env) stays as written.
     map.put("ANDROID_ROOT", "/system");
     map.put("ANDROID_DATA", "/data");
     map.put("ANDROID_STORAGE", "/storage");

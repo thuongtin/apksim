@@ -127,8 +127,7 @@ public final class AppExec {
   /** What a device gives every app's process. */
   private static Map<String, String> deviceEnvironment() {
     Map<String, String> env = new LinkedHashMap<>();
-    env.put("PATH", "/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/system_ext/bin:/system/bin"
-        + ":/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin");
+    env.put("PATH", OsEnv.PATH);
     env.put("ANDROID_BOOTLOGO", "1");
     env.put("ANDROID_ROOT", "/system");
     env.put("ANDROID_ASSETS", "/system/app");
@@ -150,13 +149,9 @@ public final class AppExec {
       if (!value.equals(now.get(name))) own.add(name);
     });
     now.keySet().stream().filter(name -> !initial.containsKey(name)).forEach(own::add);
-    // The Mac's PATH, unless the launch passed one (--env): that one is the programs' as written.
-    String inherited = OsEnv.given().contains("PATH") ? null : initial.get("PATH");
     for (String name : own) {
       String value = now.get(name);
       if (value == null) env.remove(name);
-      // A PATH built on the one the app started with is built on the device's.
-      else if (name.equals("PATH") && inherited != null && !inherited.isEmpty()) env.put(name, value.replace(inherited, env.getOrDefault(name, "")));
       else env.put(name, value);
     }
     return env;
