@@ -62,6 +62,30 @@ last call, then what reached the screen per display vsync, GPU fallbacks by reas
 `audio [on|mute]` (sound or silence now, open AudioTracks included; off is launch only) and `video [on|blank]` (next codec),
 `maxfps [N]` (frame rate cap, 1-120; see media.md "Per-instance costs"), `animscale N` (animation speed, any time),
 `vsync [PERIOD_US SHIFT_US|off]` (pace to a viewer's display: see `Host`).
+`webconsole off|errors|all` (`WebViews.consoleObjects`, read by `WebPage.console`; Chromium engine, default runtime): for
+each argument of a page's console line that is an object, a line `I/apksim: console(LINE) argument N: JSON`, cut at 8192
+characters, for `console.error`, `warn` and `assert` (`errors`) or every level (`all`); with either, also for what an
+uncaught error or a rejected promise threw when that is an object. See it with `logcat on`. LINE is the console line's
+own number, as the lines of several calls can come mixed, and an app that takes its console messages writes them its
+own way or not at all. The console line itself and what the app's `onConsoleMessage` gets do not change. Why: a
+device's line says of an object only that it is one, and its contents are read there with a remote inspector
+(chrome://inspect), which a page here has not.
+What the line is: `JSON.stringify` of the object, run in the page. So it has what JSON has: no `undefined` or function
+members, `{}` for a `Map` or a `Set`; an `Error` is left out, its words being in the console line; an object JSON refuses
+(a circle) is `not JSON: ` and why, a function its source, and `not read` stands for one the page was gone before
+answering for. Unlike an inspector's preview it runs the object's getters and `toJSON`: a getter that logs an object
+logs again each time it is read, so turn it on to read one failure and off again.
+**The log is then private data.** `all` writes whatever a page logs, which for a page that logs its bridge calls is each
+request with its headers and tokens; `errors` writes less but not nothing: an error object often carries the response's
+headers. Keep such a log to yourself and copy out only the field you were after.
+Off at every start: nothing saves it, a new process has it off, and `restart` turns it off. Only a control command turns
+it on, from the control port or as `adb shell apksim webconsole ...`: no WebView or bridge call does, and a page cannot
+send a command (`Control.admit` closes a connection that starts with an HTTP request line). An app's own code is not
+kept from it, nor could it be: it runs in this process, and can write what its pages say to the log itself.
+Checked by `webview-engine-check.sh` ("console": the levels, a rejected promise, an Error, the cut, a circular object,
+a function, off, a page that posts the command to the control port, off after `restart` and in the next process over
+the same data). Not done: the WebKit engine and ART, which hear nothing of a page's console; a WebView in another of
+the app's processes (`--processes declared`), where the command does not go.
 `tap-text TEXT` (a tap at the centre of the first on-screen element showing or described by TEXT, skipping offscreen/clipped-out nodes, whatever the letters' case: `tapped X,Y` or `not found: TEXT`; the whole text or
 description first, wherever it is on the screen, then a whole line of one (a Flutter bottom tab is "Send", line break, "Tab 2 of 3"), then a field's hint, which
 is all an empty Flutter field has; never a part of a line: `Nodes.centreOf`, `ui-inspect-check.py` on `apksim://labels`) and

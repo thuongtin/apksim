@@ -1439,6 +1439,7 @@ final class WebPage implements WebEngine.Target {
   private void console(String method, JSONObject p) {
     String text, level, source = "";
     int line = 0;
+    JSONArray objects = null;  // webconsole: the arguments whose contents follow the line
     if (method.equals("Log.entryAdded")) {
       JSONObject e = p.optJSONObject("entry");
       text = e.optString("text");
@@ -1452,6 +1453,7 @@ final class WebPage implements WebEngine.Target {
       int end = what.indexOf('\n');
       text = d.optString("text") + (what.isEmpty() ? "" : " " + (end < 0 ? what : what.substring(0, end)));
       level = "error";
+      if (x != null && WebViews.consoleObjects != 0) objects = new JSONArray().put(x);
       source = d.optString("url");
       line = d.optInt("lineNumber") + 1;
     } else {
@@ -1464,6 +1466,8 @@ final class WebPage implements WebEngine.Target {
       }
       text = b.toString();
       level = p.optString("type");
+      int mode = WebViews.consoleObjects;
+      if (mode == 2 || mode == 1 && (level.equals("error") || level.equals("warning") || level.equals("assert"))) objects = args;
       JSONObject stack = p.optJSONObject("stackTrace");
       JSONObject top = stack == null ? null : stack.optJSONArray("callFrames").optJSONObject(0);
       if (top != null) {
@@ -1477,8 +1481,30 @@ final class WebPage implements WebEngine.Target {
       case "debug", "verbose" -> ConsoleMessage.MessageLevel.TIP;
       default -> ConsoleMessage.MessageLevel.LOG;
     };
-    if (chrome != null && chrome.onConsoleMessage(new ConsoleMessage(text, source, line, l))) return;
-    Log.i("chromium", "[INFO:CONSOLE(" + line + ")] \"" + text + "\", source: " + source + " (" + line + ")");
+    if (chrome == null || !chrome.onConsoleMessage(new ConsoleMessage(text, source, line, l)))
+      Log.i("chromium", "[INFO:CONSOLE(" + line + ")] \"" + text + "\", source: " + source + " (" + line + ")");
+    // After the line, which an app that takes it writes its own way or not at all: hence the line's number in ours.
+    for (int i = 0; objects != null && i < objects.length(); i++) contents(line, i, objects.optJSONObject(i));
+  }
+
+  /**
+   * As much of an object as JSON holds, cut at 8192 characters. Its getters and toJSON run, which an inspector's preview
+   * does not do: the price of one line without an inspector.
+   */
+  private static final String CONTENTS_OF = "function(){var s;try{s=JSON.stringify(this);if(s===undefined)s=String(this)}"
+      + "catch(e){s='not JSON: '+e}return String(s).slice(0,8192)}";
+
+  /** {@code webconsole}: a line that says what argument {@code index} of the console line at {@code line} held. */
+  private void contents(int line, int index, JSONObject argument) {
+    String id = argument.optString("objectId");
+    // An Error's own words are in the console line, and JSON has none of them.
+    if (id.isEmpty() || argument.optString("subtype").equals("error")) return;
+    String what = "console(" + line + ") argument " + index + ": ";
+    send("Runtime.callFunctionOn", json("objectId", id, "functionDeclaration", CONTENTS_OF, "returnByValue", true),
+        (r, error) -> {
+          JSONObject v = r == null ? null : r.optJSONObject("result");
+          Log.i("apksim", what + (v != null && v.has("value") ? v.optString("value") : "not read" + (error == null ? "" : ": " + error)));
+        });
   }
 
   private void dialog(JSONObject p) {

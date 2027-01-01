@@ -225,6 +225,53 @@ def loading(a, base, tls):
     print("PASS errors: 404, a refused connection, a certificate refused and taken; a download")
 
 
+def console_objects(base):
+    """`webconsole`: what an object a page's console took held, in the log. Off unless the control channel says so."""
+    def quiet(a, mark):
+        a.script("console.error({%s: 1}), 1" % mark)
+        a.script("console.log('after %s'), 1" % mark)
+        bc.until(lambda: '"after %s"' % mark in a.text())
+        assert '{"%s"' % mark not in a.text(), a.text()[-3000:]
+
+    a = App("console", APKSIM_HOME=str(TMP / "state12"))
+    same(a.send("logcat on"), "ok")
+    a.load(base + "/one")
+    quiet(a, "fresh")
+    same([a.send("webconsole"), a.send("webconsole errors")], ["usage: webconsole off|errors|all", "ok"])
+    a.script("console.log({calm: 1}), console.error('why', {code: 7, inner: {list: [1, 'x']}}, 5), console.warn({warned: 1}),"
+             "console.assert(false, {held: 1}), console.error(new Error('plain')), Promise.reject({rejected: 1}), 1")
+    has = lambda *all: bc.until(lambda: not [x for x in all if not re.search(x, a.text())])  # in whatever order they come
+    has(r'console\(1\) argument 1: \{"code":7,"inner":\{"list":\[1,"x"\]\}\}\n', *(r'argument 0: \{"%s":1\}\n' % k for k in ("warned", "held", "rejected")))
+    same(a.send("webconsole all"), "ok")
+    a.script("var loop = {}; loop.me = loop; console.log({loud: 'x'.repeat(9000)}, loop), 1")
+    a.script("console.log(function big() { return '" + "y" * 9000 + "'; }), 1")
+    has(r'console\(1\) argument 0: \{"loud":"x{8183}\n', r"console\(1\) argument 1: not JSON: TypeError", r"argument 0: function big\(\) \{ return 'y{8167}\n")
+    said = a.text()
+    # an Error's words are in its line already, and JSON has none of them
+    assert '"why Object 5"' in said and '{"calm"' not in said and "argument 0: {}" not in said, said[-3000:]  # the console's own line is as it was
+    same(a.send("webconsole off"), "ok")
+    quiet(a, "off")
+    # a page does not turn it on: the control channel takes no HTTP (this page's site is on loopback too, so it gets there)
+    a.script("fetch('http://127.0.0.1:%d/', {method: 'POST', mode: 'no-cors', body: 'webconsole all\\n'}).catch(e => 0);"
+             "try { new WebSocket('ws://127.0.0.1:%d/webconsole%%20all'); } catch (e) {} 1" % (a.port, a.port))
+    time.sleep(1)
+    quiet(a, "page")
+    # the app started again, in this process and in a new one over the same data, starts with it off
+    same(a.send("webconsole all"), "ok")
+    assert a.send("restart").startswith("ok"), a.text()[-500:]
+    a.wait(r"FIX resume")
+    a.load(base + "/one")
+    quiet(a, "again")
+    same(a.send("webconsole all"), "ok")
+    a.quit()
+    a = App("console-2", APKSIM_HOME=str(TMP / "state12"))
+    same(a.send("logcat on"), "ok")
+    a.load(base + "/one")
+    quiet(a, "next")
+    a.quit()
+    print("PASS console: an object's contents for the levels asked, off at every start, and no page turns it on")
+
+
 def scripts(a, base):
     a.load(base + "/bridge")
     said = [json.loads(l[5:]) for l in lines(a.text()) if l.startswith("note [")][-1]
@@ -905,7 +952,7 @@ def main():
     port, tls = serve(), serve(True)
     base = f"http://127.0.0.1:{port}"
     try:
-        bc.together(lambda: two_instances(base, f"https://localhost:{tls}"), lambda: proxied(base, port), lambda: proxied_ipv6(base, port), lambda: proxied_webkit(base), lambda: updated(base, port), lambda: saved(base, port), lambda: without(base), lambda: warm(base),
+        bc.together(lambda: two_instances(base, f"https://localhost:{tls}"), lambda: proxied(base, port), lambda: proxied_ipv6(base, port), lambda: proxied_webkit(base), lambda: updated(base, port), lambda: saved(base, port), lambda: without(base), lambda: warm(base), lambda: console_objects(base),
                     helper_boxed, lambda: bc.boxed("webview"), lambda: bad_proxy(base), lambda: strict(base),
                     lambda: cookie_rules(base, f"https://localhost:{tls}"))
     finally:
