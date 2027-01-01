@@ -212,8 +212,12 @@ final class GuestNet {
             || name.equals("getResponseMessage") || name.equals("getContent") || name.startsWith("getHeaderField")
             || name.startsWith("getContentLength") || name.equals("getContentType") || name.equals("getErrorStream")
             || QUIET.contains(name))) {
-      Core.Op delegate = Core.find(HostApi.type(owner), owner, name, desc, params);
-      if (delegate == null) return null;
+      Core.Op declared = Core.find(HostApi.type(owner), owner, name, desc, params);
+      if (declared == null) return null;
+      // An Offline stands in for an https connection too, which a call typed HttpsURLConnection does not take.
+      Core.Op plain = !owner.equals("Ljavax/net/ssl/HttpsURLConnection;") ? declared
+          : Core.find(HttpURLConnection.class, "Ljava/net/HttpURLConnection;", name, desc, params);
+      Core.Op delegate = (vm, self, a) -> ((self instanceof Obj o ? Bridge.value(o) : self) instanceof Offline ? plain : declared).call(vm, self, a);
       Core.Op send = (vm, self, a) -> {
         if (!((self instanceof Obj o ? Bridge.value(o) : self) instanceof HttpURLConnection http))
           return delegate.call(vm, self, a);

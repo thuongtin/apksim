@@ -361,6 +361,7 @@ def agent_differences(stages, art=False):
     if art:  # the default engine's getters are not part of this: it answers loopback's offline
         want.update({f"{where}.{key}": value for where in ("loopback", "name")
                      for key, value in (("header", "null"), ("first", "null"), ("type", "null"), ("length", "-1"), ("number", "-7"), ("headers", "0"))})
+        want.update({"secure.header": "[null]", "secure.length": "[-1]", "secure.date": "[0]"})
     said = activity.get("offline", {})
     return wrong + [f"HttpURLConnection offline, {key}: {said.get(key)!r}, not {value!r}" for key, value in want.items() if said.get(key) != value]
 

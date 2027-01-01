@@ -250,6 +250,7 @@ object DeviceProbe {
     val server = System.getenv("DEVICE_PROBE_SERVER") ?: return emptyMap()
     val names = mapOf("loopback" to server, "name" to ROUTED)
     val open = names.mapValues { (_, url) -> List(10) { URL(url).openConnection() as HttpURLConnection } }
+    val secure = URL("https://device-probe.invalid/").openConnection() as javax.net.ssl.HttpsURLConnection
     val said = linkedMapOf<String, String>()
     try {
       URL(server + "offline").openStream().use { it.readBytes() }
@@ -271,6 +272,11 @@ object DeviceProbe {
       ask("number") { c[8].getHeaderFieldInt("Content-Length", -7) }
       ask("headers") { c[9].headerFields.size }
     }
+    // Often enough that an engine's faster call path takes over from its first one.
+    fun often(key: String, get: () -> Any?) { said["secure.$key"] = try { List(300) { get().toString() }.toSet().toString() } catch (e: Exception) { e.toString() } }
+    often("header") { secure.getHeaderField("Content-Type") }
+    often("length") { secure.contentLength }
+    often("date") { secure.date }
     return said
   }
 
