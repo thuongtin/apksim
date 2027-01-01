@@ -200,6 +200,18 @@ object DeviceProbe {
     fun asked(text: () -> String): String = try { text() } catch (e: Exception) { e.toString() }
     val agent = System.getProperty("http.agent")
     val said = linkedMapOf("sent" to sent {}, "own" to sent { it.addRequestProperty("User-Agent", "own/1") })
+    // Android ignores a null value: one header goes, and what was set stays.
+    said["nulled"] = sent { it.setRequestProperty("User-Agent", null) }
+    said["kept"] = sent {
+      it.setRequestProperty("User-Agent", "own/1")
+      it.setRequestProperty("User-Agent", null)
+      it.addRequestProperty("User-Agent", null)
+    }
+    said["unset"] = asked {
+      val c = URL(server).openConnection() as HttpURLConnection
+      c.setRequestProperty("X-Null", null)
+      c.requestProperties.containsKey("X-Null").toString()
+    }
     // Those that open the address themselves.
     said["stream"] = asked { URL(server).openStream().bufferedReader().readText() }
     said["content"] = asked { (URL(server).content as InputStream).bufferedReader().readText() }

@@ -21,11 +21,16 @@ final class HttpAgent {
 
   static URLConnection named(URLConnection c) {
     if (!(c instanceof HttpURLConnection)) return c;
-    String type = c.getClass().getName();
-    if (!type.startsWith("sun.net.") && !type.startsWith("dev.apksim.net.")) return c;  // a class of the app's, which names itself
+    if (!platform(c)) return c;  // a class of the app's, which names itself
     String agent = agent();
     if (agent != null && !agent.equals(DEFAULT)) c.setRequestProperty("User-Agent", agent);  // the app set another
     return c;
+  }
+
+  /** Whether C is the JDK's connection or apksim's, not one of a class the app brings. */
+  static boolean platform(URLConnection c) {
+    String type = c.getClass().getName();
+    return type.startsWith("sun.net.") || type.startsWith("dev.apksim.net.");
   }
 
   /** Null in a JVM without Android's classes, as the network checks run this package in: there the JDK's own name is sent. */

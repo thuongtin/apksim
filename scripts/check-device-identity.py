@@ -350,7 +350,10 @@ def agent_differences(stages, art=False):
     want = {"sent": agent, "own": "own/1", "changed": "changed/1", "back": agent,
             "stream": agent, "content": agent, "typed": agent, "document": agent, "date": agent,
             "theirs": "none", "theirs.opened": "none",  # a connection class of the app's own
-            "cleared": "none" if art else agent}  # the app has no http.agent: the default engine keeps its first one (network.md)
+            "cleared": "none" if art else agent,  # the app has no http.agent: the default engine keeps its first one (network.md)
+            "nulled": agent}
+    if not art:  # a null value: ART's own handling comes with upstream's connection (network.md)
+        want.update({"kept": "own/1", "unset": "false"})
     said = activity.get("http", {})
     wrong = [f"HttpURLConnection's User-Agent, {key}: {said.get(key)!r}, not {value!r}" for key, value in want.items() if said.get(key) != value]
     want = {"network": "gone", **{f"{where}.{key}": value for where, when, encoding in (("loopback", "1609459200000", "none"), ("name", "0", "null"))  # loopback needs no network
