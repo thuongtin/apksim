@@ -122,6 +122,47 @@ object DeviceProbe {
     Log.i(TAG, "attach bluetooth adapter=$name")
   }
 
+  /** Every folder and file the app is told it has, by each way to ask, as the app reads it and as its canonical path. */
+  private fun paths(context: Context): Map<String, String?> {
+    val db = context.openOrCreateDatabase("apksim-probe.db", Context.MODE_PRIVATE, null)
+    val sqlite = db.path
+    db.close()
+    context.deleteDatabase("apksim-probe.db")
+    val info = context.applicationInfo
+    val files = mapOf(
+      "dataDir" to context.dataDir, "filesDir" to context.filesDir, "cacheDir" to context.cacheDir,
+      "noBackupFilesDir" to context.noBackupFilesDir, "codeCacheDir" to context.codeCacheDir,
+      "databasePath" to context.getDatabasePath("a.db"), "dir" to context.getDir("a", Context.MODE_PRIVATE),
+      "externalFilesDir" to context.getExternalFilesDir(null), "externalCacheDir" to context.externalCacheDir,
+      "obbDir" to context.obbDir, "protected.filesDir" to context.createDeviceProtectedStorageContext().filesDir,
+      "env.data" to android.os.Environment.getDataDirectory(), "env.external" to android.os.Environment.getExternalStorageDirectory(),
+      "env.downloadCache" to android.os.Environment.getDownloadCacheDirectory(), "env.root" to android.os.Environment.getRootDirectory(),
+    )
+    return buildMap {
+      for ((key, file) in files) {
+        put(key, file?.absolutePath)
+        put("canonical.$key", file?.canonicalPath)
+      }
+      put("info.dataDir", info.dataDir)
+      put("info.deviceProtectedDataDir", info.deviceProtectedDataDir)
+      put("info.sourceDir", info.sourceDir)
+      put("info.publicSourceDir", info.publicSourceDir)
+      put("info.nativeLibraryDir", info.nativeLibraryDir)
+      put("canonical.info.sourceDir", info.sourceDir?.let { File(it).canonicalPath })
+      put("packageCodePath", context.packageCodePath)
+      put("packageResourcePath", context.packageResourcePath)
+      put("sqlite", sqlite)
+      put("java.io.tmpdir", System.getProperty("java.io.tmpdir"))
+      put("tempFile", File.createTempFile("probe", null).also { it.delete() }.absolutePath)
+      put("cwd", File("").absolutePath)
+      for (name in ENGINE) put("property.$name", System.getProperty("robolectric.$name"))
+    }
+  }
+
+  /** The switches of the default engine: no device has them. */
+  private val ENGINE = listOf("dependency.dir", "enabledSdks", "installFakeMediaProvider", "nativeruntime.fontdir",
+    "offline", "pixelCopyRenderMode", "windowManager.useRequestedSize")
+
   private var setBeforeAsking: String? = null
 
   /** Before this app asks for any property: one it sets is its own then too, not taken for the host's. */
@@ -168,6 +209,7 @@ object DeviceProbe {
       line("serial", "native.$key", LoaderFixture.deviceFact("prop:$key"))
     }
     for (key in JAVA) line("java", key, System.getProperty(key))
+    paths(context).forEach { (key, value) -> line("paths", key, value) }
     val security = context.getSystemService(SecurityStateManager::class.java).globalSecurityState
     line("security", "kernel", security.getString(SecurityStateManager.KEY_KERNEL_VERSION))
 
