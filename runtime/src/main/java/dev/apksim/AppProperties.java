@@ -63,6 +63,8 @@ public final class AppProperties {
       "java.compiler", "java.ext.dirs", "java.home", "java.class.path",
       "user.name");
 
+  private static final Set<String> FIXED_KEY_SET = Set.copyOf(FIXED_KEYS);
+
   /** Sentinel marking a shadowed or host-protected key that app code explicitly cleared. */
   private static final Object CLEARED = new Object();
 
@@ -80,8 +82,20 @@ public final class AppProperties {
 
   public static String getProperty(String key) {
     checkKey(key);
-    Object value = getObject(key);
-    return value instanceof String s ? s : null;
+    String fixed = fixedProperty(key);
+    if (fixed != null) return fixed;
+    if (isShadowed(key)) {
+      Object v = appOverrides.get(key);
+      if (v == CLEARED) return null;
+      if (v != null) return v instanceof String s ? s : null;
+      return defaultShadowed(key);
+    }
+    if ("http.agent".equals(key)) {
+      String v = System.getProperty(key);
+      return v != null ? v : userAgent();
+    }
+    if (appOverrides.get(key) == CLEARED) return null;
+    return System.getProperty(key);
   }
 
   public static String getProperty(String key, String def) {
@@ -118,7 +132,7 @@ public final class AppProperties {
         appOverrides.clear();
         Map<Object, Object> initial = initialOrdinary;
         for (Object key : new java.util.ArrayList<>(System.getProperties().keySet())) {
-          if (key instanceof String s && (fixedProperty(s) != null || isShadowed(s) || isHostProtected(s))) continue;
+          if (key instanceof String s && (FIXED_KEY_SET.contains(s) || isShadowed(s) || isHostProtected(s))) continue;
           if (!initial.containsKey(key)) System.getProperties().remove(key);
         }
         for (Map.Entry<Object, Object> e : initial.entrySet()) {
@@ -325,7 +339,7 @@ public final class AppProperties {
       Object k = e.getKey();
       Object v = e.getValue();
       if (k == null || v == null) continue;
-      if (k instanceof String s && (fixedProperty(s) != null || isShadowed(s) || isHostProtected(s))) continue;
+      if (k instanceof String s && (FIXED_KEY_SET.contains(s) || isShadowed(s) || isHostProtected(s))) continue;
       out.put(k, v);
     }
     return out;
@@ -428,7 +442,7 @@ public final class AppProperties {
     @Override
     public Object get(Object key) {
       Objects.requireNonNull(key);
-      if (key instanceof String s) return s.isEmpty() ? null : getObject(s);
+      if (key instanceof String s) return getObject(s);
       return System.getProperties().get(key);
     }
 

@@ -140,6 +140,29 @@ public final class AppPropertiesCheck {
     check(deser.getProperty("robolectric.offline") == null, "deserialized snapshot hides robolectric");
     view.remove("entry.update.key");
 
+    // 7. Empty key allowed in Properties view, still rejected by direct System.getProperty.
+    check(view.put("", "empty-val") == null, "view.put empty key");
+    check("empty-val".equals(view.get("")), "view.get empty key");
+    check("empty-val".equals(view.getProperty("")), "view.getProperty empty key");
+    check(view.containsKey(""), "view.containsKey empty key");
+    check("empty-val".equals(view.remove("")), "view.remove empty key");
+    boolean threw = false;
+    try { AppProperties.getProperty(""); } catch (IllegalArgumentException expected) { threw = true; }
+    check(threw, "direct AppProperties.getProperty empty key throws IAE");
+
+    // 8. Direct AppProperties.getProperty honors defaults when System.setProperties installs a Properties with defaults.
+    Properties origSys = System.getProperties();
+    try {
+      Properties defs = new Properties();
+      defs.setProperty("from.defaults.key", "def-val");
+      Properties withDefs = new Properties(defs);
+      withDefs.putAll(origSys);
+      System.setProperties(withDefs);
+      check("def-val".equals(AppProperties.getProperty("from.defaults.key")), "direct getProperty honors defaults");
+    } finally {
+      System.setProperties(origSys);
+    }
+
     System.out.println("AppPropertiesCheck: ok");
   }
 }
