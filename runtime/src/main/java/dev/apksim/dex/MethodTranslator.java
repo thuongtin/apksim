@@ -3825,10 +3825,10 @@ final class MethodTranslator implements Opcodes {
       mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/SystemLoader", "get", m.descriptor(), false);
       return;
     }
-    if (opcode == INVOKESTATIC && "java/lang/System".equals(ownerName) && "getProperty".equals(m.name()) && !onHotSpot(owner)) {
+    if (opcode == INVOKESTATIC && readsProperties(ownerName, m.name()) && !onHotSpot(owner)) {
       // Android's java.*, os.* and user.* (AppProperties). The libraries that make classes for the JVM they run on keep
       // the host's.
-      mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/AppProperties", "getProperty", m.descriptor(), false);
+      mv.visitMethodInsn(INVOKESTATIC, "dev/apksim/AppProperties", m.name(), m.descriptor(), false);
       return;
     }
     if (opcode == INVOKESTATIC && "java/lang/System".equals(ownerName) && "getenv".equals(m.name()) && !onHotSpot(owner)) {
@@ -3913,6 +3913,17 @@ final class MethodTranslator implements Opcodes {
   static boolean onHotSpot(String owner) {
     return owner.startsWith("org/objenesis/") || owner.startsWith("net/bytebuddy/") || owner.startsWith("org/mockito/")
         || owner.startsWith("io/mockk/");
+  }
+
+  /** A JDK method that reads a system property, or says what one was: AppProperties has each under its own name. */
+  private static boolean readsProperties(String ownerName, String name) {
+    return switch (ownerName) {
+      case "java/lang/System" -> "getProperty".equals(name) || "setProperty".equals(name) || "clearProperty".equals(name);
+      case "java/lang/Boolean" -> "getBoolean".equals(name);
+      case "java/lang/Integer" -> "getInteger".equals(name);
+      case "java/lang/Long" -> "getLong".equals(name);
+      default -> false;
+    };
   }
 
   /**

@@ -10,7 +10,8 @@ package dev.apksim;
  * <p>The values are AOSP's: {@code java.lang.AndroidHardcodedSystemProperties}, {@code sun.misc.Version} and
  * {@code System.initUnchangeableSystemProperties} in libcore. Only translated code calls here, and of it not Mockito,
  * Byte Buddy, Objenesis and MockK (MethodTranslator), which work on HotSpot's classes; apksim and Robolectric read the
- * host's own. {@code System.getProperties()} and a call by reflection still give the host's.
+ * host's own. {@code System.getProperties()} and a call by reflection still give the host's: the Properties it returns is
+ * the one Robolectric and the JDK read, and an app writes to it too.
  *
  * <p>The engine's {@code robolectric.*} switches are null here too. They stay set: Robolectric reads some of them at every
  * relayout or PixelCopy, and another process of the app's is started with them, so {@code System.getProperties()} still
@@ -38,6 +39,72 @@ public final class AppProperties {
   public static String getProperty(String key, String def) {
     String v = getProperty(key);
     return v != null ? v : def;
+  }
+
+  // The other ways to a property, which read System's own. Boolean.getBoolean, Integer.getInteger and Long.getLong are
+  // the JDK's, over the answers above; setting and clearing one say what was there in those answers too.
+
+  public static String setProperty(String key, String value) {
+    String was = getProperty(key);  // throws for a null or empty key, as System's does
+    System.setProperty(key, value);
+    return was;
+  }
+
+  public static String clearProperty(String key) {
+    String was = getProperty(key);
+    System.clearProperty(key);
+    return was;
+  }
+
+  public static boolean getBoolean(String key) {
+    return Boolean.parseBoolean(named(key));
+  }
+
+  public static Integer getInteger(String key) {
+    return getInteger(key, null);
+  }
+
+  public static Integer getInteger(String key, int def) {
+    Integer value = getInteger(key, null);
+    return value != null ? value : Integer.valueOf(def);
+  }
+
+  public static Integer getInteger(String key, Integer def) {
+    String value = named(key);
+    if (value != null) {
+      try {
+        return Integer.decode(value);
+      } catch (NumberFormatException e) {
+        return def;
+      }
+    }
+    return def;
+  }
+
+  public static Long getLong(String key) {
+    return getLong(key, null);
+  }
+
+  public static Long getLong(String key, long def) {
+    Long value = getLong(key, null);
+    return value != null ? value : Long.valueOf(def);
+  }
+
+  public static Long getLong(String key, Long def) {
+    String value = named(key);
+    if (value != null) {
+      try {
+        return Long.decode(value);
+      } catch (NumberFormatException e) {
+        return def;
+      }
+    }
+    return def;
+  }
+
+  /** A null or empty name is no property to these, not an error. */
+  private static String named(String key) {
+    return key == null || key.isEmpty() ? null : getProperty(key);
   }
 
   private static String androidProperty(String key) {
