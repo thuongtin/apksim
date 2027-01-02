@@ -30,7 +30,7 @@ art = engine == "art"
 failed, proc, control = 0, None, None
 
 # What `write` puts in each area, and the folders of shared storage, which belong to neither.
-KEPT = ("files", "cache", "codeCache", "noBackup", "dir")
+KEPT = ("files", "cache", "codeCache", "noBackup", "dir", "hidden")
 SHARED = ("externalFiles", "externalCache", "media", "obb")
 
 

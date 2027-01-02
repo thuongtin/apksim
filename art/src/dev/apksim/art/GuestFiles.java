@@ -44,9 +44,10 @@ final class GuestFiles {
 
   /**
    * Where a data slot's image has the device protected folder: inside the other one, as builds from before the two areas
-   * refuse an image with a path outside it. Opened by one of those, it is a folder there and is kept.
+   * refuse an image with a path outside it. Opened by one of those, it is a folder there and is kept. Its name is longer
+   * than the 255 characters an app can give a file (resolvePath), so no file of the app's can be taken for it.
    */
-  private static final String SAVED_PROTECTED = "/.user_de";
+  private static final String SAVED_PROTECTED = "/.apksim_device_protected" + "_".repeat(232);
 
   private String saved(String path) {
     return path.equals(protectedData) || path.startsWith(protectedData + "/") ? data + SAVED_PROTECTED + path.substring(protectedData.length()) : path;

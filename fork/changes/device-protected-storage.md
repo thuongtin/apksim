@@ -24,5 +24,5 @@
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/StorageAreasReceiver.kt`
 - Proof: `scripts/storage-areas-check.py STATE_DIR APK` and the same with `--engine art`.
 - On upstream sync: upstream may keep the area itself; keep one folder for it, and move what the fork's slots have
-  (`<slot>.device/user_de`, and `.user_de` in ART images) rather than dropping it.
+  (`<slot>.device/user_de`, and the `.apksim_device_protected___...` folder in ART images) rather than dropping it.
 - Depends on: none.

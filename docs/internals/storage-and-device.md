@@ -536,8 +536,9 @@ Both stay until the app is uninstalled or its data cleared, and the same file na
   and `readlink` of it failed.
 - **ART:** it was the same folder as the other one. Now `/data/user_de/0/PACKAGE` is a tree of its own in `GuestFiles`,
   with `isDeviceProtectedStorage`, `moveSharedPreferencesFrom` and `moveDatabaseFrom`. In a slot's image it is written as
-  `dataDir/.user_de`, because a build from before refuses a path outside `dataDir` and the external folder; that build keeps
-  it as a hidden folder. An image without that entry is from such a build: the device protected folder then starts as a
+  a folder in `dataDir` whose name is 256 characters, because a build from before refuses a path outside `dataDir` and the
+  external folder; that build keeps it as a hidden folder. No app can make a name that long (255 is the most), so a folder
+  of the app's own is never taken for it. An image without that entry is from such a build: the device protected folder then starts as a
   copy of the app's data (caches left out), since what the app put there cannot be told from the rest.
 
 Checked by `scripts/storage-areas-check.py STATE_DIR APK --engine default|art` (by hand). Not done: nothing is locked

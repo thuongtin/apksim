@@ -85,7 +85,9 @@ open class StorageAreasReceiver : BroadcastReceiver() {
   }
 
   private fun folders(area: Context): Map<String, File> = mapOf("files" to area.filesDir, "cache" to area.cacheDir,
-      "codeCache" to area.codeCacheDir, "noBackup" to area.noBackupFilesDir, "dir" to area.getDir("areas", Context.MODE_PRIVATE))
+      "codeCache" to area.codeCacheDir, "noBackup" to area.noBackupFilesDir, "dir" to area.getDir("areas", Context.MODE_PRIVATE),
+      // A folder of the app's own with the name a device has for the other area: nothing of the runtime's.
+      "hidden" to File(area.dataDir, ".user_de/files").apply { mkdirs() })
 
   /** Shared storage, which the areas have nothing to do with. */
   @Suppress("DEPRECATION")
