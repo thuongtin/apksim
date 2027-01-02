@@ -150,8 +150,9 @@ The engine's `robolectric.*` switches are null to app code by `System.getPropert
 `setProperty` and `clearProperty` say was there, and by `Boolean.getBoolean`, `Integer.getInteger` and `Long.getLong`
 (the translator sends all eight, including `System.setProperties`, to `AppProperties`, which also makes them agree with
 the ART values below). In test runs (`--instrument`) they read, write and clear `System`'s own properties, all of them,
-so one property by name and `System.getProperties()` are the same set and a rule that puts properties back can: nothing
-is hidden there.
+so a rule that puts properties back can, and nothing is hidden there. By name some still answer otherwise than
+`System.getProperties()`, which is the host's there: the fixed keys (`os.name` reads "Linux"), the desktop's, and
+`user.home` and `user.dir` until something sets them.
 
 App code gets ART's values on every device and in test runs: "The Android Project" for the four vendors, "Dalvik", 2.1.0,
 "Android Runtime", 0.9 and so on (`AppProperties`; from libcore's `AndroidHardcodedSystemProperties` and `sun.misc.Version`). A large chat
@@ -171,8 +172,9 @@ and `initial` properties for `null`. The copy has its own view, and giving `setP
 again, so `old = System.getProperties(); System.setProperties(new Properties()); ...; System.setProperties(old)` restores
 the old content, keys cleared meanwhile too. The host's `System` is not swapped for the app's: while a set is replaced it
 holds a `Properties` (`AppProperties.Replaced`) that reads `apksim.*`, `robolectric.*`, the desktop's and fixed keys from
-the host's own object and the rest from the app's set (falling back to the host's value for a key the host has and the
-app never had, so `java.io.tmpdir` stays), and that takes the host's writes. Checked by `scripts/check-app-properties.py`,
+the host's own object and the rest from the app's set, falling back to the host's value for a key the app neither added
+nor cleared, so `java.io.tmpdir` stays. It takes the host's writes into both. Listing names there lists the host's,
+without the app's new ones. Checked by `scripts/check-app-properties.py`,
 the test app's probe (both engines) and its `SystemPropertiesTest` (`--instrument`, both engines).
 
 ART's engine (`art/`, `GuestSystem`) keeps its own set and installs the app's object as it is. It does not hold the fixed

@@ -134,7 +134,7 @@ public final class AppProperties {
       AppPropertiesView next = props instanceof AppPropertiesView view ? view
           : props instanceof Replaced replaced ? replaced.view
           : copy(props != null ? props : initial());
-      System.setProperties(next == VIEW ? host : new Replaced(host, next, initialOrdinary.keySet()));
+      System.setProperties(next == VIEW ? host : new Replaced(host, next));
     }
   }
 
@@ -161,6 +161,9 @@ public final class AppProperties {
     incoming.forEach(view::put);
     return view;
   }
+
+  /** Keys the app added to the host's set: a set that replaces it does not have them, and neither then does the host. */
+  private static final Set<Object> appAdded = ConcurrentHashMap.newKeySet();
 
   /** What the app starts with, for {@code setProperties(null)}. */
   private static Properties initial() {
@@ -329,6 +332,7 @@ public final class AppProperties {
       testRun = TestActivities.testRun();
       if (System.getProperties() instanceof Replaced replaced) System.setProperties(replaced.host);
       VIEW.overrides.clear();
+      appAdded.clear();
       hosts = hosts();
       initialOrdinary = captureOrdinary();
     }
@@ -367,11 +371,147 @@ public final class AppProperties {
     }
   }
 
+  /** A Properties over something else: the compound operations in terms of {@code get}, {@code put} and {@code remove}. */
+  private abstract static class Delegating extends Properties {
+    /** A copy of everything, as a plain set. */
+    abstract Properties contents();
+
+    /** Whether writes of this key are ignored. */
+    boolean fixed(Object key) {
+      return false;
+    }
+
+    @Override
+    public synchronized void forEach(BiConsumer<? super Object, ? super Object> action) {
+      contents().forEach(action);
+    }
+
+    @Override
+    public synchronized void replaceAll(BiFunction<? super Object, ? super Object, ?> function) {
+      Objects.requireNonNull(function);
+      for (Map.Entry<Object, Object> e : contents().entrySet()) {
+        put(e.getKey(), Objects.requireNonNull(function.apply(e.getKey(), e.getValue())));
+      }
+    }
+
+    @Override
+    public synchronized Object putIfAbsent(Object key, Object value) {
+      Objects.requireNonNull(key);
+      Objects.requireNonNull(value);
+      Object cur = get(key);
+      return cur != null ? cur : put(key, value);
+    }
+
+    @Override
+    public synchronized boolean remove(Object key, Object value) {
+      Objects.requireNonNull(key);
+      if (value == null || fixed(key)) return false;
+      Object cur = get(key);
+      if (!Objects.equals(cur, value)) return false;
+      remove(key);
+      return true;
+    }
+
+    @Override
+    public synchronized boolean replace(Object key, Object oldValue, Object newValue) {
+      Objects.requireNonNull(key);
+      Objects.requireNonNull(oldValue);
+      Objects.requireNonNull(newValue);
+      if (fixed(key)) return false;
+      Object cur = get(key);
+      if (!Objects.equals(cur, oldValue)) return false;
+      put(key, newValue);
+      return true;
+    }
+
+    @Override
+    public synchronized Object replace(Object key, Object value) {
+      Objects.requireNonNull(key);
+      Objects.requireNonNull(value);
+      Object cur = get(key);
+      return cur != null ? put(key, value) : null;
+    }
+
+    @Override
+    public synchronized Object computeIfAbsent(Object key, Function<? super Object, ?> mappingFunction) {
+      Objects.requireNonNull(key);
+      Objects.requireNonNull(mappingFunction);
+      Object cur = get(key);
+      if (cur != null) return cur;
+      Object next = mappingFunction.apply(key);
+      if (next != null) put(key, next);
+      return next;
+    }
+
+    @Override
+    public synchronized Object computeIfPresent(Object key, BiFunction<? super Object, ? super Object, ?> remappingFunction) {
+      Objects.requireNonNull(key);
+      Objects.requireNonNull(remappingFunction);
+      Object cur = get(key);
+      if (cur == null || fixed(key)) return cur;
+      Object next = remappingFunction.apply(key, cur);
+      if (next != null) put(key, next);
+      else remove(key);
+      return next;
+    }
+
+    @Override
+    public synchronized Object compute(Object key, BiFunction<? super Object, ? super Object, ?> remappingFunction) {
+      Objects.requireNonNull(key);
+      Objects.requireNonNull(remappingFunction);
+      if (fixed(key)) return null;
+      Object cur = get(key);
+      Object next = remappingFunction.apply(key, cur);
+      if (next != null) put(key, next);
+      else if (cur != null) remove(key);
+      return next;
+    }
+
+    @Override
+    public synchronized Object merge(Object key, Object value, BiFunction<? super Object, ? super Object, ?> remappingFunction) {
+      Objects.requireNonNull(key);
+      Objects.requireNonNull(value);
+      Objects.requireNonNull(remappingFunction);
+      Object cur = get(key);
+      if (fixed(key)) return cur;
+      Object next = cur == null ? value : remappingFunction.apply(cur, value);
+      if (next != null) put(key, next);
+      else remove(key);
+      return next;
+    }
+
+    @Override
+    public synchronized String toString() {
+      return contents().toString();
+    }
+
+    @Override
+    public synchronized boolean equals(Object o) {
+      if (o == this) return true;
+      return contents().equals(o);
+    }
+
+    @Override
+    public synchronized int hashCode() {
+      return contents().hashCode();
+    }
+
+    @Override
+    public synchronized Object clone() {
+      return contents();
+    }
+
+    /** Serialize a plain Properties copy rather than the empty backing map. */
+    protected Object writeReplace() {  // not private: a subclass is what is serialized
+      return contents();
+    }
+  }
+
   /**
    * The app's view of a set of properties: reads filter out engine/desktop keys and apply ART values, writes of those
    * and of fixed keys never reach the set. The set is the host's own until the app replaces it ({@link #copy}).
    */
-  private static final class AppPropertiesView extends Properties {
+  private static final class AppPropertiesView extends Delegating {
     /** The app's replacement set, or null for the host's own. */
     private final Properties replacement;
 
@@ -423,6 +563,7 @@ public final class AppProperties {
       }
       boolean wasCleared = overrides.remove(key, CLEARED);
       Object prev = store().put(key, value);
+      if (replacement == null && prev == null) appAdded.add(key);
       if (wasCleared) return null;
       return prev == null && "http.agent".equals(key) ? userAgent() : prev;
     }
@@ -443,8 +584,17 @@ public final class AppProperties {
         Object prev = overrides.put(key, CLEARED);
         return prev == CLEARED ? null : store().get(key);
       }
+      if (replacement != null) overrides.put(key, CLEARED);  // and the host no longer has its own either (Replaced)
       Object prev = store().remove(key);
       return prev == null && "http.agent".equals(key) ? userAgent() : prev;
+    }
+
+    @Override boolean fixed(Object key) {
+      return isFixed(key);
+    }
+
+    @Override Properties contents() {
+      return snapshot();
     }
 
     Properties snapshot() {
@@ -748,164 +898,38 @@ public final class AppProperties {
       tmp.loadFromXML(in);
       putAll(tmp);
     }
-
-    @Override
-    public synchronized void forEach(BiConsumer<? super Object, ? super Object> action) {
-      snapshot().forEach(action);
-    }
-
-    @Override
-    public synchronized void replaceAll(BiFunction<? super Object, ? super Object, ?> function) {
-      Objects.requireNonNull(function);
-      for (Map.Entry<Object, Object> e : snapshot().entrySet()) {
-        put(e.getKey(), Objects.requireNonNull(function.apply(e.getKey(), e.getValue())));
-      }
-    }
-
-    @Override
-    public synchronized Object putIfAbsent(Object key, Object value) {
-      Objects.requireNonNull(key);
-      Objects.requireNonNull(value);
-      Object cur = get(key);
-      return cur != null ? cur : put(key, value);
-    }
-
-    @Override
-    public synchronized boolean remove(Object key, Object value) {
-      Objects.requireNonNull(key);
-      if (value == null || isFixed(key)) return false;
-      Object cur = get(key);
-      if (!Objects.equals(cur, value)) return false;
-      remove(key);
-      return true;
-    }
-
-    @Override
-    public synchronized boolean replace(Object key, Object oldValue, Object newValue) {
-      Objects.requireNonNull(key);
-      Objects.requireNonNull(oldValue);
-      Objects.requireNonNull(newValue);
-      if (isFixed(key)) return false;
-      Object cur = get(key);
-      if (!Objects.equals(cur, oldValue)) return false;
-      put(key, newValue);
-      return true;
-    }
-
-    @Override
-    public synchronized Object replace(Object key, Object value) {
-      Objects.requireNonNull(key);
-      Objects.requireNonNull(value);
-      Object cur = get(key);
-      return cur != null ? put(key, value) : null;
-    }
-
-    @Override
-    public synchronized Object computeIfAbsent(Object key, Function<? super Object, ?> mappingFunction) {
-      Objects.requireNonNull(key);
-      Objects.requireNonNull(mappingFunction);
-      Object cur = get(key);
-      if (cur != null) return cur;
-      Object next = mappingFunction.apply(key);
-      if (next != null) put(key, next);
-      return next;
-    }
-
-    @Override
-    public synchronized Object computeIfPresent(Object key, BiFunction<? super Object, ? super Object, ?> remappingFunction) {
-      Objects.requireNonNull(key);
-      Objects.requireNonNull(remappingFunction);
-      Object cur = get(key);
-      if (cur == null || isFixed(key)) return cur;
-      Object next = remappingFunction.apply(key, cur);
-      if (next != null) put(key, next);
-      else remove(key);
-      return next;
-    }
-
-    @Override
-    public synchronized Object compute(Object key, BiFunction<? super Object, ? super Object, ?> remappingFunction) {
-      Objects.requireNonNull(key);
-      Objects.requireNonNull(remappingFunction);
-      if (isFixed(key)) return null;
-      Object cur = get(key);
-      Object next = remappingFunction.apply(key, cur);
-      if (next != null) put(key, next);
-      else if (cur != null) remove(key);
-      return next;
-    }
-
-    @Override
-    public synchronized Object merge(Object key, Object value, BiFunction<? super Object, ? super Object, ?> remappingFunction) {
-      Objects.requireNonNull(key);
-      Objects.requireNonNull(value);
-      Objects.requireNonNull(remappingFunction);
-      Object cur = get(key);
-      if (isFixed(key)) return cur;
-      Object next = cur == null ? value : remappingFunction.apply(cur, value);
-      if (next != null) put(key, next);
-      else remove(key);
-      return next;
-    }
-
-    @Override
-    public synchronized String toString() {
-      return snapshot().toString();
-    }
-
-    @Override
-    public synchronized boolean equals(Object o) {
-      if (o == this) return true;
-      return snapshot().equals(o);
-    }
-
-    @Override
-    public synchronized int hashCode() {
-      return snapshot().hashCode();
-    }
-
-    @Override
-    public synchronized Object clone() {
-      return snapshot();
-    }
-
-    /** Serialize a plain Properties snapshot rather than the empty backing map of this live view. */
-    private Object writeReplace() {
-      return snapshot();
-    }
   }
 
   /**
    * What {@code System} has while the app has replaced its properties: the app's values, so that the host's proxy
    * selector and the like follow them, over the host's own keys, which an app's new set lacks (java.io.tmpdir,
-   * apksim.*, robolectric.*). Writes through it are the host's or an exempt library's, and go to the host's object.
+   * apksim.*, robolectric.*). Writes through it are the host's or an exempt library's: they go to the host's object and
+   * to the app's set. Listing its names lists the host's.
    */
-  private static final class Replaced extends Properties {
+  private static final class Replaced extends Delegating {
     final Properties host;
     final AppPropertiesView view;
-    private final Set<Object> hostKeys = ConcurrentHashMap.newKeySet();
 
-    Replaced(Properties host, AppPropertiesView view, Set<Object> hostKeys) {
+    Replaced(Properties host, AppPropertiesView view) {
       this.host = host;
       this.view = view;
-      this.hostKeys.addAll(hostKeys);
     }
 
-    private static boolean hostOnly(String key) {
+    private static boolean hostOnly(Object key) {
       // apksim.* first, and no computed values: both would read properties through this again.
-      return isHostProtected(key) || engines(key) || DESKTOP.contains(key) || FIXED_KEY_SET.contains(key)
-          || "user.home".equals(key) || "user.dir".equals(key);
+      return key instanceof String s && (isHostProtected(s) || engines(s) || DESKTOP.contains(s) || FIXED_KEY_SET.contains(s)
+          || "user.home".equals(s) || "user.dir".equals(s));
     }
 
     @Override
     public Object get(Object key) {
-      if (key instanceof String s && hostOnly(s)) return host.get(key);
+      if (hostOnly(key)) return host.get(key);
+      if (view.overrides.get(key) == CLEARED) return null;
       Object v = view.store().get(key);
-      return v != null || !hostKeys.contains(key) ? v : host.get(key);
+      return v != null || appAdded.contains(key) ? v : host.get(key);
     }
 
-    @Override
-    public String getProperty(String key) {
+    @Override public String getProperty(String key) {
       return get(key) instanceof String s ? s : null;
     }
 
@@ -915,15 +939,43 @@ public final class AppProperties {
     }
 
     @Override public boolean containsKey(Object key) { return get(key) != null; }
+
     @Override public synchronized Object put(Object key, Object value) {
-      hostKeys.add(key);
-      return host.put(key, value);
+      Object prev = get(key);
+      host.put(key, value);
+      appAdded.remove(key);
+      if (!hostOnly(key)) {
+        view.overrides.remove(key, CLEARED);
+        view.store().put(key, value);
+      }
+      return prev;
     }
-    @Override public synchronized Object remove(Object key) { return host.remove(key); }
+
+    @Override public synchronized Object remove(Object key) {
+      Object prev = get(key);
+      host.remove(key);
+      if (!hostOnly(key)) view.store().remove(key);
+      return prev;
+    }
+
+    @Override public synchronized void putAll(Map<?, ?> all) { all.forEach(this::put); }
+    @Override public synchronized void clear() { List.copyOf(host.keySet()).forEach(this::remove); }
+
+    @Override Properties contents() {
+      Properties out = new Properties();
+      out.putAll(host);
+      return out;
+    }
+
     @Override public Set<String> stringPropertyNames() { return host.stringPropertyNames(); }
     @Override public Enumeration<?> propertyNames() { return host.propertyNames(); }
+    @Override public Enumeration<Object> keys() { return host.keys(); }
+    @Override public Enumeration<Object> elements() { return host.elements(); }
     @Override public Set<Object> keySet() { return host.keySet(); }
+    @Override public Collection<Object> values() { return host.values(); }
     @Override public Set<Map.Entry<Object, Object>> entrySet() { return host.entrySet(); }
+    @Override public boolean contains(Object value) { return host.contains(value); }
+    @Override public boolean containsValue(Object value) { return host.containsValue(value); }
     @Override public int size() { return host.size(); }
     @Override public boolean isEmpty() { return host.isEmpty(); }
   }

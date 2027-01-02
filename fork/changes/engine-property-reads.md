@@ -12,7 +12,9 @@
     in the host JVM.
   - `System.setProperties` replaces the app's set and putting the old object back restores its content; the host keeps
     its own keys meanwhile.
-  - In test runs (`--instrument`) reads, writes, clears and `getProperties()` are all `System`'s own.
+  - While a set is replaced, the host reads back its own writes and clears, and does not see a value the app cleared.
+  - In test runs (`--instrument`) reads, writes, clears and `getProperties()` all go to `System`'s own properties (by
+    name, fixed and desktop keys and an unset `user.home`/`user.dir` still answer as Android).
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/dex/MethodTranslator.java`: `readsProperties`

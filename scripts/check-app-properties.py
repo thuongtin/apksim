@@ -230,6 +230,37 @@ public final class AppPropertiesCheck {
     }
     check(new Properties(AppProperties.getProperties()).stringPropertyNames().contains("os.name"), "a view's names as defaults");
 
+    // While a set is replaced, what the host writes and clears is read back, and an app's clear reaches the host.
+    AppProperties.beforeApp();
+    System.setProperty("late.host.key", "late");  // one the engine sets after the app was about to start
+    Properties kept = AppProperties.getProperties();
+    AppProperties.setProperty("app.added.key", "a");
+    AppProperties.setProperties(new Properties(kept));
+    System.setProperty("user.timezone", "Asia/Tokyo");
+    check("Asia/Tokyo".equals(System.getProperty("user.timezone")), "the host reads back what it writes");
+    check("Asia/Tokyo".equals(AppProperties.getProperty("user.timezone")), "and the app reads it");
+    System.clearProperty("user.timezone");
+    check(System.getProperty("user.timezone") == null, "the host reads back what it clears");
+    AppProperties.clearProperty("late.host.key");
+    check(System.getProperty("late.host.key") == null, "an app's clear reaches the host");
+    AppProperties.setProperties(kept);
+    AppProperties.setProperties(new Properties());
+    check("late".equals(System.getProperty("late.host.key")), "the host keeps a key set late");
+    check(System.getProperty("app.added.key") == null, "the host does not keep one the app added");
+    System.setProperty("host.first.key", "h");
+    AppProperties.setProperties(new Properties());
+    check("h".equals(System.getProperty("host.first.key")), "a key the host wrote survives the next replacement");
+    Properties swapped = System.getProperties();
+    swapped.putAll(java.util.Map.of("through.host", "1"));
+    check("1".equals(System.getProperty("through.host")), "putAll on what System has");
+    check("2".equals(swapped.merge("through.host", "2", (a, b) -> b)) && "2".equals(System.getProperty("through.host")), "merge on it");
+    check(swapped.containsValue("2") && swapped.values().contains("2") && swapped.toString().contains("through.host=2"), "reads of all of it");
+    AppProperties.setProperties(kept);
+    System.clearProperty("through.host");
+    System.clearProperty("host.first.key");
+    System.clearProperty("late.host.key");
+    AppProperties.clearProperty("app.added.key");
+
     // 10. Streams while another thread writes, and small parts of the contract.
     Properties live = AppProperties.getProperties();
     java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
