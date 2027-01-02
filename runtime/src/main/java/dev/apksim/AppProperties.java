@@ -44,16 +44,25 @@ public final class AppProperties {
   // The other ways to a property, which read System's own. Boolean.getBoolean, Integer.getInteger and Long.getLong are
   // the JDK's, over the answers above; setting and clearing one say what was there in those answers too.
 
+  // For any other property the answer is the write's own, so that of two threads setting one only one is told it was new.
+
   public static String setProperty(String key, String value) {
-    String was = getProperty(key);  // throws for a null or empty key, as System's does
-    System.setProperty(key, value);
-    return was;
+    boolean ours = answers(key);
+    String mine = ours ? getProperty(key) : null;
+    String was = System.setProperty(key, value);  // which throws for a null or empty key, and a null value
+    return ours ? mine : was;
   }
 
   public static String clearProperty(String key) {
-    String was = getProperty(key);
-    System.clearProperty(key);
-    return was;
+    boolean ours = answers(key);
+    String mine = ours ? getProperty(key) : null;
+    String was = System.clearProperty(key);
+    return ours ? mine : was;
+  }
+
+  /** Whether getProperty says something else than System does for this one. */
+  private static boolean answers(String key) {
+    return key != null && !key.isEmpty() && (DESKTOP.contains(key) || engines(key) || androidProperty(key) != null);
   }
 
   public static boolean getBoolean(String key) {

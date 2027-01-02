@@ -161,7 +161,9 @@ calls through reflection also give the JVM's. `getProperties()` stays so: the ob
 read their own switches from, through `System.getProperty`, and one the app writes to (`http.proxyHost`, say), so taking
 entries out of it breaks the engine, and a copy or a look-alike would have to keep an app's writes, views and iteration
 true for every `Properties` and `Hashtable` method. A method handle to one of the six (`invoke-custom`; D8 makes classes
-of lambdas and method references instead) is not sent on either.
+of lambdas and method references instead) is not sent on either, and neither is a call native code makes through JNI.
+A device ignores setting or clearing `os.name` and the other values ART fixes; here the host's is written over, and what
+the call returns is what `getProperty` said before.
 
 ## What still tells
 
