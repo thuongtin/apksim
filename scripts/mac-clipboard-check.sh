@@ -7,6 +7,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cat >"$tmp/probe.m" <<'PROBE'
 #import "macclipboard.m"
+#include <objc/runtime.h>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
@@ -81,6 +82,21 @@ static void promiseElsewhere(const char *ms, const char *text) {
 
 // ---- the app
 
+static _Atomic int contentReads;
+static void (^afterCount)(void);  // run once, inside the next -changeCount of this process
+static IMP countImp, stringImp;
+static NSInteger hookedCount(id self, SEL sel) {
+  NSInteger count = ((NSInteger (*)(id, SEL))countImp)(self, sel);
+  void (^hook)(void) = afterCount;
+  afterCount = nil;
+  if (hook) hook();
+  return count;
+}
+static NSString *countedString(id self, SEL sel, NSString *type) {
+  contentReads++;
+  return ((NSString * (*)(id, SEL, NSString *))stringImp)(self, sel, type);
+}
+
 static double longestCall;  // of any call the app's or the window's thread makes
 #define CALL(x) ({ double t0 = now(); __typeof__(x) r = (x); longestCall = MAX(longestCall, now() - t0); r; })
 #define RUN(x) ({ double t0 = now(); x; longestCall = MAX(longestCall, now() - t0); })
@@ -130,6 +146,8 @@ int main(int argc, char **argv) {
     copyElsewhere("before launch");
     macClipboardSetActive(YES);
     expect(!arrives(1), "what was copied before the start stays on the Mac");
+    expect([ask(2, &ok, NULL) isEqual:@"before launch"] && ok, "until it is asked for");
+    expect([CALL(macClipboardSync()) isEqual:@"before launch"], "which brings it to the app's clipboard");
     copyElsewhere("one");
     expect([arrives(2) isEqual:@"one"], "a copy elsewhere arrives while active");
 
@@ -150,6 +168,19 @@ int main(int argc, char **argv) {
     expect(!arrives(1), "the app's copy is not read back");
     NSPasteboard *pb = [NSPasteboard pasteboardWithName:board];
     expect([[pb stringForType:NSPasteboardTypeString] isEqual:@"mine"], "and is on the Mac");
+
+    // The app copies between the watcher's look at the change count and its decision to read.
+    macClipboardSetActive(NO);
+    usleep(400000);
+    copyElsewhere("about to be replaced");
+    Class cls = object_getClass([NSPasteboard pasteboardWithName:board]);
+    countImp = method_setImplementation(class_getInstanceMethod(cls, @selector(changeCount)), (IMP)hookedCount);
+    stringImp = method_setImplementation(class_getInstanceMethod(cls, @selector(stringForType:)), (IMP)countedString);
+    contentReads = 0;
+    afterCount = ^{ macClipboardWrite(@"copied mid-look"); };
+    macClipboardSetActive(YES);
+    expect(!arrives(1) && contentReads == 0 && [macClipboardLatest() isEqual:@"copied mid-look"],
+           "a copy by the app during a look at the count is not read over");
 
     promiseElsewhere("1000", "slow");
     expect([arrives(3) isEqual:@"slow"], "a promise answered after 1 s arrives");

@@ -8,7 +8,7 @@
   - Contents are read only when the change count moved, and on their own only while the app is active. `paste`,
     `clipboard` and Cmd+V read when asked, with a 2 s deadline; `paste` fails without an answer.
   - A hung read is not repeated for the same contents, at most 4 hang, and a late answer never replaces a newer copy.
-  - What was copied before launch stays on the Mac. A headless or beamed instance still follows nothing.
+  - What was copied before launch stays on the Mac until paste, clipboard or Cmd+V asks for it. A headless or beamed instance still follows nothing.
 - Touches:
   - Upstream files changed:
     - `native/simwindow.m`: the clipboard calls, Cmd+V, the active state

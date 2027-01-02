@@ -31,6 +31,7 @@ static NSString *boardName, *latest, *delivery, *pendingWrite;
 static NSMutableArray<SimClipboardRead *> *reads;
 static NSMutableArray<SimClipboardAsk *> *asks;
 static long seen = -1;   // the change count taken into account: imported, written by us, or there before we started
+static long untouched = -1;  // the count at the start, while its contents have not reached the app: only an ask brings them
 static long generation;  // moves with every copy the app makes: a read begun before it is out of date
 static BOOL following, active, writing;
 static double writingSince;
@@ -71,8 +72,9 @@ static void readContents(SimClipboardRead *read, long atGeneration) {
       BOOL current = after == read.count && atGeneration == generation;
       if (current) {
         latest = text;
-        if (after != seen) {
+        if (after != seen || asks.count && after == untouched) {
           seen = after;
+          untouched = -1;
           delivery = text;
         }
         answered = [asks copy];
@@ -92,16 +94,20 @@ static void check(void) {
     BOOL needed = asks.count || seen < 0 || following && active;
     // Not while the app's copy is on its way there: the contents are about to be ours.
     BOOL ours = writing && now() - writingSince < WRITE_OVERDUE;
+    long atGeneration = generation;  // before the look: a copy the app makes during it outdates the read
     pthread_mutex_unlock(&lock);
     if (!needed || ours) return;
     long count = board().changeCount;
     pthread_mutex_lock(&lock);
-    if (seen < 0) seen = count;  // what was on the Mac's clipboard before launch stays there
+    if (seen < 0) seen = untouched = count;  // what was on the Mac's clipboard before launch stays there
+    if (generation != atGeneration) {  // the next look decides
+      pthread_mutex_unlock(&lock);
+      return;
+    }
     BOOL read = asks.count || following && active && count != seen;
     for (SimClipboardRead *r in reads) read = read && r.count != count && now() - r.since >= READ_OVERDUE;
     read = read && reads.count < MAX_READS;
     SimClipboardRead *r = nil;
-    long atGeneration = generation;
     if (read) {
       r = [SimClipboardRead new];
       r.count = count;
