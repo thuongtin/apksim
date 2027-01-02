@@ -65,7 +65,7 @@ public struct AppFile: Decodable, Hashable, Sendable {
 
 /// A device apksim can be (`--device`): the screen an app gets, and what is known of the real one.
 public struct DeviceProfile: Identifiable, Hashable, Codable, Sendable {
-    public enum Form: String, Codable, Sendable { case phone, fold, tablet, desktop, tv, watch, car }
+    public enum Form: String, Codable, Sendable { case phone, fold, tablet, desktop, tv, watch, car, headset, glasses }
 
     public var id: String
     public var name: String
@@ -117,6 +117,8 @@ public struct DeviceProfile: Identifiable, Hashable, Codable, Sendable {
         DeviceProfile("wear", "Đồng hồ Wear OS", 454, 454, 2, .watch),
         DeviceProfile("watch-small", "Đồng hồ nhỏ", 384, 384, 2, .watch),
         DeviceProfile("watch-large", "Đồng hồ lớn", 480, 480, 2, .watch),
+        DeviceProfile("xr", "Kính thực tế XR", 2048, 1280, 2, .headset),
+        DeviceProfile("glasses", "Kính AI", 450, 394, 1, .glasses),
     ]
 
     /// What an instance that is an Android emulator has in place of a device. Only its display is a Galaxy A56's: apps

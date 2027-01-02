@@ -20,6 +20,7 @@ import android.os.Handler;
 import android.os.LocaleList;
 import android.os.Looper;
 import android.provider.Settings;
+import dev.apksim.video.ShadowSimMediaRecorder;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
@@ -171,6 +172,7 @@ final class DeviceControls {
   /** Launch options (--appearance, --locale, --font-scale), applied before the first activity starts. */
   static void applyLaunchOptions() {
     String appearance = System.getProperty("apksim.appearance");
+    if (appearance == null && Device.current().glasses()) appearance = "dark";
     if (appearance != null) overlayQualifiers(nightQualifier(appearance));
     String locale = System.getProperty("apksim.locale");
     if (locale != null) applyLocale(locale);
@@ -208,6 +210,11 @@ final class DeviceControls {
     return launcher() && Device.current().watch();
   }
 
+  /** Whether that is a phone's home screen ({@link PhoneHome}). */
+  static boolean phoneLauncher() {
+    return launcher() && !Device.current().watch();
+  }
+
   /** The watch's own screens, or null while the app is in front or the device is no watch. */
   private WearHome wearHome() {
     return home instanceof WearHome wear ? wear : null;
@@ -232,6 +239,13 @@ final class DeviceControls {
   /** The last activity has finished, or none was started: the device shows its own screens. */
   void showHome() {
     hide("home", false);
+  }
+
+  /** Home, unlocked, and from the list of apps. */
+  void toHome() {
+    if (hiddenBy != null && home == null) show();
+    if (home == null) hide("home", false);
+    else if (!home.screen().equals(home.first())) home.home();
   }
 
   /** A notification's tap is about to start an activity of the app: a hidden one stays stopped until that start. */
@@ -282,6 +296,7 @@ final class DeviceControls {
     if (to.equals("info")) return PhoneHome.info(app, now, home instanceof PhoneHome phone ? phone : null);
     if (hiddenBy == null) hide("home");
     if (home == null) return Answers.failed("error: behind the " + hiddenBy + " screen");
+    cancelForHome();
     if (to.equals(PhoneHome.HOME)) home.home();
     else if (!home.screen().equals(to)) home.show(to);
     else if (to.equals(WearHome.NOTIFICATIONS)) wearHome().list();
@@ -299,11 +314,17 @@ final class DeviceControls {
     return "ok";
   }
 
+  /** The user goes somewhere from the home screen: settings that it was about to open stay closed. */
+  private void cancelForHome() {
+    Crashes.app(() -> results.cancelForHome(java.util.List.copyOf(stack)));
+  }
+
   /** {@code launcher shortcut}: as a tap on that shortcut of the app's, wherever the phone is now. */
   private String openShortcut(String id) {
     if (Shortcuts.find(app, id) == null) return Answers.failed("error: no shortcut " + id + " (launcher info)");
     if (hiddenBy == null) hide("home");
     if (home == null) return Answers.failed("error: behind the " + hiddenBy + " screen");
+    cancelForHome();
     String failed = Shortcuts.start(app, id);
     return failed == null ? "ok" : Answers.failed("error: " + failed);
   }
@@ -318,20 +339,24 @@ final class DeviceControls {
    * FLAG_ACTIVITY_RESET_TASK_IF_NEEDED has it on a device; an activity of another affinity has a task of its own.
    */
   private void startFromLauncher(Intent intent) {
+    cancelForHome();
     String wanted = affinity(intent.getComponent());
     // The one stack, bottom first, as the tasks a device would have: one begins with an activity started as NEW_TASK whose
     // affinity is not that of the task below it. An activity stays in its task when the stack is put in another order.
     java.util.List<ActivityController<? extends Activity>> task = new java.util.ArrayList<>();
     String affinity = null;
+    boolean first = true;
     for (var it = stack.descendingIterator(); it.hasNext(); ) {
       ActivityController<? extends Activity> c = it.next();
+      if (c.get().isFinishing()) continue;  // a widget's settings that Home has just left: with nothing else there the app starts
       if (taskOf.containsKey(c)) {
         affinity = taskOf.get(c);
       } else {
         Intent started = c.get().getIntent();
-        if (c == stack.peekLast() || started != null && (started.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0) affinity = affinity(c.get().getComponentName());
+        if (first || started != null && (started.getFlags() & Intent.FLAG_ACTIVITY_NEW_TASK) != 0) affinity = affinity(c.get().getComponentName());
         taskOf.put(c, affinity);
       }
+      first = false;
       if (java.util.Objects.equals(affinity, wanted)) task.add(c);
     }
     if (task.isEmpty()) {
@@ -1070,6 +1095,7 @@ final class DeviceControls {
         return hide(a[0]);
       }
       case "resume", "unlock" -> {
+        if (home instanceof PhoneHome && !stack.isEmpty()) cancelForHome();
         return show();
       }
       case "launcher" -> {
@@ -1251,6 +1277,11 @@ final class DeviceControls {
         // watch [step-goal N | weather ...]: what a watch knows of its wearer, and the weather (dev.apksim.wear.WatchState).
         return dev.apksim.wear.WatchState.command(a);
       }
+      // xr [space home|full|view YAW PITCH DISTANCE|...]: a headset's spaces, panels and room (XrScene.command).
+      case "xr" -> {
+        if (!Device.headset()) return Answers.failed("error: xr needs a headset: --device xr");
+        return dev.apksim.xr.XrScene.command(a);
+      }
       case "tile" -> {
         // tile [status | list | show COMPONENT [CONTAINER] | refresh | add COMPONENT | remove [COMPONENT]]: a Wear OS tile or widget of the app's, drawn as a watch draws it (WearTiles).
         // With --launcher it is beside the watch face; behind the lock screen, and without, an activity of its own.
@@ -1275,12 +1306,21 @@ final class DeviceControls {
           }
         }, a);
       }
+      case "widget" -> {
+        // widget [status|info|list|show|add PROVIDER [WxH] [X,Y]|resize|move|update|configure|remove ID|pin accept|reject]:
+        // the app's home screen widgets, on a home screen that draws them (WidgetScreen).
+        return WidgetScreen.command(app, this::startScreen, a);
+      }
       case "complication" -> {
         // complication [status | list | show COMPONENT [TYPE] | refresh | tap | remove]: a Wear OS complication of the app's, asked for its
         // data as a watch face's slot asks (WearComplications). The source runs from the main looper, so a crash there is that looper's.
         return WearComplications.command(app, () -> {
           if (hiddenBy != null) show();
         }, a);
+      }
+      case "car" -> {
+        // car [status|info|list|show [SERVICE]|back|finish]: the app's CarAppService on a car's screen (CarScreen).
+        return CarScreen.command(app, this::startScreen, a);
       }
       case "sensor" -> {
         // sensor [list|accel X Y Z|gyro X Y Z|tilt P R|shake|light LUX|proximity near|far|steps N|heart-rate BPM|worn yes|no|NAME off|on]: Sensors.
@@ -1599,6 +1639,7 @@ final class DeviceControls {
   private String hide(String why, boolean leaving) {
     boolean own = why.equals("home") && launcher();
     if (own && home != null) {
+      cancelForHome();
       boolean there = home.screen().equals(home.first());
       home.home();
       return there ? "already home" : "ok";
@@ -1611,6 +1652,7 @@ final class DeviceControls {
     home = null;
     if (!behindPage) Crashes.app(() -> {
       if (!why.equals("lock") && leaving && top != null && !top.get().isFinishing()) top.userLeaving();
+      if (own && leaving) results.cancelForHome(java.util.List.copyOf(stack));
       if (desktop != null) desktop.arrange(true);
       else Host.arrange(new java.util.ArrayList<>(stack), true);  // every visible one stopped and hidden
       Host.dropGuideRequest();
@@ -1663,7 +1705,7 @@ final class DeviceControls {
     startedFrom = null;
   }
 
-  /** Starts a screen of apksim's own (a tile, a watch face) over the app's. */
+  /** Starts a screen of apksim's own (a tile, a watch face, a car's) over the app's. */
   private void startScreen(Intent intent) {
     if (hiddenBy != null) show();
     ActivityController<? extends Activity> top = stack.peek();
@@ -2030,7 +2072,7 @@ final class DeviceControls {
     }
     // A folding device has a hinge-angle sensor: to or from one is another set of sensors and features too.
     if (!now.kind().equals(was.kind()) || Fold.spec(now) != Fold.spec(was)) SystemFeatures.deviceChanged(app, now);  // a TV has no touchscreen, has leanback...
-    if (now.tv() != was.tv()) TouchMode.deviceChanged(now);
+    if (TouchMode.focusOnly(now) != TouchMode.focusOnly(was)) TouchMode.deviceChanged(now);
     applySystemUi(now);
     android.util.DisplayMetrics m = app.getResources().getDisplayMetrics();
     w = m.widthPixels;
@@ -2188,8 +2230,10 @@ final class DeviceControls {
     }
     ActivityController<? extends Activity> top = stack.peek();
     if (top != null && hiddenBy == null) top.pause().stop();
+    if (Device.glassesConnected) Glasses.empty(results);  // with the phone's stopped: who waits for one's result hears of it once made again
     for (ActivityController<? extends Activity> c : old) Host.destroyActivity(c);
     stack.clear();
+    ShadowSimMediaRecorder.appEnds(DesktopIpc.primaryPackage());  // not of a desktop's other apps
     // The system keeps the task through its process's death: the new activities are in it, with its id (AppTasks).
     AppTasks.rebuild(() -> {
       for (int i = 0; i < old.size(); i++) {
@@ -2200,6 +2244,7 @@ final class DeviceControls {
         results.restored(old.get(i), c);
         if (Main.HAS_PLUGINS) ServicePlugins.rebuilt(old.get(i), c);
         TestActivities.ShadowSimActivity.replaced(was.get(), c.get());
+        if (Device.headset()) dev.apksim.xr.XrScene.madeAgain(was.get(), c.get());
         c.create(b).start().restoreInstanceState(b).postCreate(b);
         if (i == old.size() - 1 && hiddenBy == null) {
           c.resume().visible();
@@ -2210,6 +2255,7 @@ final class DeviceControls {
       }
     });
     Host.arrange(new java.util.ArrayList<>(stack), hiddenBy != null);  // those a see-through top shows, too
+    if (hiddenBy == null && !stack.isEmpty()) results.deliverHeld(stack.peek());
     return "ok, " + old.size() + " activit" + (old.size() == 1 ? "y" : "ies") + " rebuilt from saved state";
   }
 

@@ -6,16 +6,14 @@
   without a camera makes it report an error.
 - Behavior to keep:
   - With no such camera, `Camera.open()` is null, and `open(id)` and `getCameraInfo(id)` throw what Android throws.
-  - A camera a test registers with `ShadowCamera.addCameraInfo` opens as before.
 - Touches:
   - Upstream files changed:
-    - `runtime/src/main/java/dev/apksim/SimRunner.java`: one row in `BASE_SHADOWS`
-    - `docs/stub-census.tsv`
-    - `docs/internals/media.md`
-    - `website/pages/limitations.md`
-  - New files of the fork:
-    - `runtime/src/main/java/dev/apksim/camera/ShadowSimLegacyCamera.java`
+    - `runtime/src/main/java/dev/apksim/camera/ShadowSimLegacyCamera.java`: `checkId` answers with Android's message
+      when there is no camera
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/LegacyCameraTest.kt`
 - Proof: `LegacyCameraTest`.
-- On upstream sync: drop it when upstream has a legacy camera or answers its absence, and the test passes without this.
+- On upstream sync: upstream has a legacy camera since the sync to b5c5db619, and the fork's shadow is gone. Keep only
+  the two failures with no camera; drop the entry when upstream's messages match and the test passes without the edit.
+  A camera a test registers with `ShadowCamera.addCameraInfo` no longer opens (an app cannot call that from inside the
+  device).
 - Depends on: none.

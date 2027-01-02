@@ -6,11 +6,11 @@ process, so your program shares no class path with the app or with apksim's runt
 
 ## Get the jar
 
-Each release after 0.111.0 has the jar among its [downloads](https://github.com/aglose/apksim/releases), and lists it in the
-release's `SHA256SUMS`. For 0.111.0 and older, build it (below).
+Starting with 0.112.0, each [release](https://github.com/aglose/apksim/releases) includes `apksim-launcher.jar` and its
+checksum in `SHA256SUMS`. For 0.111.0 and older, build the jar from source (below).
 
 ```bash
-V=VERSION   # a release after 0.111.0: the one `apksim --version` prints
+V=0.112.0   # Match the version printed by `apksim --version`.
 URL=https://github.com/aglose/apksim/releases/download/v$V
 curl -fLO "$URL/apksim-launcher.jar" && curl -fLO "$URL/SHA256SUMS"
 grep ' apksim-launcher.jar$' SHA256SUMS | shasum -a 256 -c -   # sha256sum -c - on Linux
@@ -118,7 +118,7 @@ try (ApksimAudio audio = app.audio()) {
 - `next` returns the pieces in order. One stream keeps 4 MB for a slow caller (20 s of stereo at 48 kHz), then drops the oldest; `number()` tells how many.
 - Launch with `--audio mute` to receive sound without playing it on the computer. ART also keeps headless runs silent. With `--audio off` nothing arrives.
 - With no stream open the mixer makes no copy for listeners. A stream ends as one of frames does.
-- The client receives decoded PCM only, and nothing of a file whose format apksim does not decode (FLAC, AMR). Microphone input stays with the app.
+- The client receives decoded PCM only, and nothing of a file whose format apksim does not decode (FLAC, AMR). It has no call for the microphone: a program sends that over a control connection of its own (`micwatch`, docs/internals/media.md).
 
 [`client/examples/LiveView.java`](https://github.com/aglose/apksim/blob/main/client/examples/LiveView.java) is a whole viewer in one file: the app in a Swing window, with
 the mouse and the keyboard. From a checkout, with the jar's path (`work/dist/apksim-launcher.jar` if you built it):

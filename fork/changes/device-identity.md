@@ -40,7 +40,7 @@
       `libloaderfixture.so` built from the first
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/ComposeApp.kt`, `LoaderFixture.kt`: the probe's calls
     - `testapks/composeapp/app/src/androidTest/kotlin/dev/apksim/composeapp/NativeLoaderTest.kt`,
-      `ProcFilesTest.kt`, `CaFolderTest.kt`: read the real `os.name`
+      `ProcFilesTest.kt`, `CaFolderTest.kt`, `WebViewPageTest.kt`: read the real `os.name`
     - `docs/internals/` (nine files) and `AGENTS.md`: notes that point at the new page
     - `website/docs/devices-and-launch-options.md`, `website/pages/limitations.md`
   - New files of the fork:

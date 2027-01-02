@@ -59,8 +59,27 @@ public final class BuildPropertiesTest {
     }
     Vm defaults = new Vm(List.of(), "fixture");
     try (Database db = defaults.framework.database; GuestThreads threads = defaults.threads) {
-      fallback(defaults, "ro.serialno");
-      fallback(defaults, "ro.boot.serialno");
+      // Only shell sees the simulated serial without an explicit --serial.
+      for (String key : List.of("ro.serialno", "ro.boot.serialno")) {
+        expect("missing", defaults.callStatic(PROPERTIES, "get", "(" + TEXT + TEXT + ")" + TEXT, key, "missing"));
+        expect("apksim-" + Processes.pid() + "\n", shell(defaults, key + " missing"));
+      }
+      property(defaults, "ro.build.display.id", (String) defaults.callField("Landroid/os/Build;", "DISPLAY", TEXT));
+      AdbShell adb = new AdbShell(defaults, null);
+      adb.run("/system/bin/setprop debug.empty ''");
+      expect("fallback\n", shell(defaults, "debug.empty fallback"));
+      if (!shell(defaults, "").contains("[debug.empty]: []\n")) throw new AssertionError("lost empty property");
+      adb.run("setprop persist.log.tag V");
+      adb.run("setprop log.tag E");
+      adb.run("setprop persist.log.tag.Widget debug");
+      adb.run("setprop log.tag.Widget invalid-level");
+      ArtProps props = ArtProps.of(defaults);
+      expect(false, props.isLoggable("Widget", 3, 4)); // "invalid-level" starts with I.
+      adb.run("setprop log.tag.Widget x");
+      expect(true, props.isLoggable("Widget", 3, 4));
+      expect(false, props.isLoggable("Other", 5, 4));
+      adb.run("setprop log.tag ''");
+      expect(true, props.isLoggable("Other", 2, 4));
       fallback(defaults, "java.home");
       // Before and after the launch's own identity: one device, the same by Build, SystemProperties and getprop.
       for (boolean launched : new boolean[] {false, true}) {
@@ -72,6 +91,10 @@ public final class BuildPropertiesTest {
         expect("unknown", defaults.callField("Landroid/os/Build;", "FINGERPRINT", TEXT));
         fallback(defaults, "ro.build.fingerprint");
       }
+      property(defaults, "ro.product.locale", "en-US");
+      defaults.resources.system(java.util.Locale.FRANCE);
+      property(defaults, "persist.sys.locale", "fr-FR");
+      property(defaults, "ro.product.locale", "en-US");
       new DeviceIdentity(List.of(), List.of("CPU_ABI=arm64-v8a", "SUPPORTED_ABIS="), null).initialize(defaults);
       property(defaults, "ro.product.cpu.abi", "arm64-v8a");
       property(defaults, "ro.product.cpu.abilist", "");

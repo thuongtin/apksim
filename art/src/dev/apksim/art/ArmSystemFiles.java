@@ -13,15 +13,20 @@ final class ArmSystemFiles {
 
   ArmSystemFiles(ArmRuntime rt) { this.rt = rt; }
 
-  private static ArmFiles.Source device(boolean zero, boolean random) {
+  private static ArmFiles.Source device(String path) {
+    boolean random = path.equals("/dev/random") || path.equals("/dev/urandom");
     return new ArmFiles.Source() {
       public long length() { return -1; }
+      public int pollMask() {
+        // Once the guest random generator is ready, /dev/random only signals IN and RDNORM.
+        return path.equals("/dev/random") ? 1 | 64 : ArmFiles.DEFAULT_POLLMASK;
+      }
       public int read(long position, byte[] into, int offset, int count) {
         if (random) {
           byte[] bytes = new byte[count];
           ArmLibc.RandomSource.source.nextBytes(bytes);
           System.arraycopy(bytes, 0, into, offset, count);
-        } else if (!zero) return 0;
+        } else if (path.equals("/dev/null")) return 0;
         else java.util.Arrays.fill(into, offset, offset + count, (byte) 0);
         return count;
       }
@@ -62,8 +67,6 @@ final class ArmSystemFiles {
     };
   }
 
-  private String cpus() { return "0-" + (OwnDevice.processors(rt.vm) - 1) + "\n"; }
-
   private String meminfo() {
     long total = OwnDevice.memoryKb(rt.vm), free = 3800L << 10;
     return "MemTotal:       %8d kB\nMemFree:        %8d kB\nMemAvailable:   %8d kB\nBuffers:        %8d kB\nCached:         %8d kB\nSwapTotal:      %8d kB\nSwapFree:       %8d kB\n"
@@ -85,24 +88,20 @@ final class ArmSystemFiles {
   }
 
   ArmFiles.Source open(String path) {
-    if (path.startsWith("/sys/")) {
-      String sysfs = ArtSysfs.of(rt.vm).text(path);
-      if (sysfs != null) return text(() -> sysfs);
+    if (path.startsWith("/sys/") || path.equals("/proc/cpuinfo")) {
+      byte[] data = ArtProc.read(rt.vm, path);
+      return data == null ? null : made(() -> data);
     }
     if (path.startsWith("/proc/" + ProcessHandle.current().pid() + "/")) path = "/proc/self" + path.substring(path.indexOf('/', 6));
     return switch (path) {
-      case "/dev/null" -> device(false, false);
-      case "/dev/zero" -> device(true, false);
-      case "/dev/urandom", "/dev/random" -> device(false, true);
-      case "/proc/cpuinfo" -> text(() -> OwnDevice.cpuinfo(rt.vm));
+      case "/dev/null", "/dev/zero", "/dev/urandom", "/dev/random" -> device(path);
       case "/proc/meminfo" -> text(this::meminfo);
-      case "/proc/self/maps" -> text(rt.elf::maps);
+      case "/proc/self/maps" -> text(() -> ArtProc.maps(rt.vm, false));
+      case "/proc/self/smaps" -> text(() -> ArtProc.maps(rt.vm, true));
       case "/proc/self/cmdline" -> text(() -> rt.packageName() + "\0");
       case "/proc/self/status" -> text(this::status);
       case "/proc/self/auxv" -> auxiliary();
       case "/proc/self/cgroup" -> text(() -> "0::/\n");
-      case "/sys/devices/system/cpu/possible", "/sys/devices/system/cpu/present", "/sys/devices/system/cpu/online" ->
-          text(this::cpus);
       default -> path.equals(rt.vm.framework.context.sourceDir()) ? installed() : rt.fonts.open(path);
     };
   }

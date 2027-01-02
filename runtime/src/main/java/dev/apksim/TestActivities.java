@@ -60,6 +60,22 @@ public final class TestActivities {
     return testRun() ? "apksim/device" : android.os.Build.FINGERPRINT;
   }
 
+  /**
+   * Build.FINGERPRINT as Jetpack XR reads it (the translator calls this for a read in its packages), which takes
+   * "robolectric" for no headset at all. Outside a test run the field never says that, and is the device's. In a test
+   * run it stays "robolectric" for Compose's test idling, so the library is told otherwise on a headset; an app whose
+   * copy of the library has other names then gets no session.
+   */
+  public static String xrFingerprint() {
+    String print = android.os.Build.FINGERPRINT;
+    return Device.headset() && "robolectric".equals(print) ? "apksim/headset" : print;
+  }
+
+  /** What app code makes a WeakReference for (the translator calls this before the constructor): held for a while on a headset. */
+  public static Object weakly(Object o) {
+    return Device.headset() ? dev.apksim.xr.XrNatives.hold(o) : o;
+  }
+
   /** The activities that have a window, bottom to top. */
   static List<Activity> withWindows() {
     List<View> views = ReflectionHelpers.getField(android.view.WindowManagerGlobal.getInstance(), "mViews");
@@ -2326,6 +2342,7 @@ public final class TestActivities {
           && RuntimeEnvironment.getApplication().getPackageManager().resolveActivity(intent, 0) == null) {
         throw new android.content.ActivityNotFoundException("No Activity found to handle " + intent);
       }
+      if (Device.glassesConnected) Glasses.asked(intent, who);  // before Host can take the start
       Cameras.checkCapturePermission(who, intent);
       Instrumentation.ActivityResult r = Main.HAS_PLUGINS && testRun()
           ? ServicePlugins.afterMonitors(self, () -> super.execStartActivity(who, contextThread, token, target, intent, requestCode, options),
@@ -2347,6 +2364,7 @@ public final class TestActivities {
     protected Instrumentation.ActivityResult execStartActivity(Context who, IBinder contextThread, IBinder token,
         String target, Intent asked, int requestCode, Bundle options) {
       Intent intent = sent(asked);
+      if (Device.glassesConnected) Glasses.asked(intent, who);  // before Host can take the start
       Cameras.checkCapturePermission(who, intent);
       Activity from = who instanceof Activity a ? a : null;
       if (Main.HAS_PLUGINS && !testRun() && ServicePlugins.startActivity(who, from, target, intent, requestCode)) return null;
