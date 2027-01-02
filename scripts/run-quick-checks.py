@@ -55,6 +55,7 @@ CHECKS = [
     ("network fetch check", ["scripts/check-net-fetch.sh"]),
     ("device network check", ["scripts/check-device-net.sh"]),
     ("Standalone DEX interpreter", ["bash", "-c", 'scripts/build-art.sh && "$1" scripts/art-check.py', "art", sys.executable]),
+    ("AppProperties view and host protection", [sys.executable, "scripts/check-app-properties.py"]),
     ("Translator check", ["scripts/check-translator.sh"]),
     ("Stub census check", ["scripts/stub-census.sh"]),
     ("Mapped resource tables check", ["scripts/check-mapped-resources.sh", DEBUG_APK]),

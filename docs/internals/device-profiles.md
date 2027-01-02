@@ -145,10 +145,14 @@ Not here: the other ways an app may be let in (a device or profile owner, a carr
 
 ## System.getProperty
 
-The engine's `robolectric.*` switches are null to app code, except in test runs (`--instrument`), by `System.getProperty`,
-by what `setProperty` and `clearProperty` say was there, and by `Boolean.getBoolean`, `Integer.getInteger` and
-`Long.getLong` (the translator sends all six to `AppProperties`, which also makes them agree with the ART values below).
-`System.getProperties()` and reflection still list them, and what the runtime sets after the app's first class goes through `AppProperties.setEngines`.
+The engine's `robolectric.*` switches are null to app code by `System.getProperty`, by `System.getProperties()`
+(including `stringPropertyNames`, `entrySet`, `keySet`, `list`, `store`, `storeToXML` and `toString`), by what
+`setProperty` and `clearProperty` say was there, and by `Boolean.getBoolean`, `Integer.getInteger` and `Long.getLong`
+(the translator sends all eight, including `System.setProperties`, to `AppProperties`, which also makes them agree with
+the ART values below). In test runs (`--instrument`) they read, write and clear `System`'s own properties, all of them,
+so a rule that puts properties back can, and nothing is hidden there. By name some still answer otherwise than
+`System.getProperties()`, which is the host's there: the fixed keys (`os.name` reads "Linux"), the desktop's, and
+`user.home` and `user.dir` until something sets them.
 
 App code gets ART's values on every device and in test runs: "The Android Project" for the four vendors, "Dalvik", 2.1.0,
 "Android Runtime", 0.9 and so on (`AppProperties`; from libcore's `AndroidHardcodedSystemProperties` and `sun.misc.Version`). A large chat
@@ -156,14 +160,29 @@ app picks the class its native code is built for by whether `java.specification.
 with the JDK's. Properties only a desktop JVM has are null. `http.agent` is made as `RuntimeInit` makes it, and is what
 an `HttpURLConnection` sends (network.md "HttpURLConnection's User-Agent").
 
-Objenesis, Mockito, Byte Buddy and MockK get the JVM's own values: they make classes for the VM they run on. `System.getProperties()` and
-calls through reflection also give the JVM's. `getProperties()` stays so: the object is the one Robolectric and the JDK
-read their own switches from, through `System.getProperty`, and one the app writes to (`http.proxyHost`, say), so taking
-entries out of it breaks the engine, and a copy or a look-alike would have to keep an app's writes, views and iteration
-true for every `Properties` and `Hashtable` method. A method handle to one of the six (`invoke-custom`; D8 makes classes
-of lambdas and method references instead) is not sent on either, and neither is a call native code makes through JNI.
-A device ignores setting or clearing `os.name` and the other values ART fixes; here the host's is written over, and what
-the call returns is what `getProperty` said before.
+Outside test runs, `AppProperties.getProperties()` returns a live `Properties` view whose reads filter out engine and
+desktop keys and apply ART values, while writes route through `AppProperties`: normal keys write through to `System` so
+libraries (`http.proxyHost`, etc.) keep working, shadowed keys (`robolectric.*`, desktop keys, `user.home`, `user.dir`)
+stay in an app-side overlay (so setting a key to the same value as the host reads back that value, and clearing it never
+corrupts Robolectric or the host JVM), and fixed ART keys (`os.name`, `java.vm.name`, ...) ignore writes and removals,
+which answer as libcore's `PropertiesWithNonOverrideableDefaults` does (`remove` and `clearProperty` say null).
+
+`System.setProperties(p)` replaces the app's set, as on a device: a copy of `p` with its defaults, the fixed keys on top,
+and `initial` properties for `null`. The copy has its own view, and giving `setProperties` a view installs that set
+again, so `old = System.getProperties(); System.setProperties(new Properties()); ...; System.setProperties(old)` restores
+the old content, keys cleared meanwhile too. The host's `System` is not swapped for the app's: while a set is replaced it
+holds a `Properties` (`AppProperties.Replaced`) that reads `apksim.*`, `robolectric.*`, the desktop's and fixed keys from
+the host's own object and the rest from the app's set, falling back to the host's value for a key the app neither added
+nor cleared, so `java.io.tmpdir` stays. It takes the host's writes into both. Listing names there lists the host's,
+without the app's new ones. Checked by `scripts/check-app-properties.py`,
+the test app's probe (both engines) and its `SystemPropertiesTest` (`--instrument`, both engines).
+
+ART's engine (`art/`, `GuestSystem`) keeps its own set and installs the app's object as it is. It does not hold the fixed
+keys: a write or `clearProperty` of `os.name` takes effect there.
+
+Objenesis, Mockito, Byte Buddy and MockK get the JVM's own values: they make classes for the VM they run on.
+Calls through reflection (`Method.invoke`, `MethodHandle`) and native JNI (`GetStaticMethodID` / `CallStaticObjectMethod`
+on `java/lang/System`) still reach the host's `System` directly because they bypass DEX bytecode translation.
 
 ## What still tells
 

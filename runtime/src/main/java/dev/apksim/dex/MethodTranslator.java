@@ -3918,7 +3918,8 @@ final class MethodTranslator implements Opcodes {
   /** A JDK method that reads a system property, or says what one was: AppProperties has each under its own name. */
   private static boolean readsProperties(String ownerName, String name) {
     return switch (ownerName) {
-      case "java/lang/System" -> "getProperty".equals(name) || "setProperty".equals(name) || "clearProperty".equals(name);
+      case "java/lang/System" -> "getProperty".equals(name) || "setProperty".equals(name)
+          || "clearProperty".equals(name) || "getProperties".equals(name) || "setProperties".equals(name);
       case "java/lang/Boolean" -> "getBoolean".equals(name);
       case "java/lang/Integer" -> "getInteger".equals(name);
       case "java/lang/Long" -> "getLong".equals(name);

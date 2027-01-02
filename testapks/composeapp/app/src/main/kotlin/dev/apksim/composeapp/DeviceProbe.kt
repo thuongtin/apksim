@@ -172,8 +172,38 @@ object DeviceProbe {
       }
       // The same of two of the engine's own, which are gone afterwards: ART has neither, so none may be left there.
       put("property.offline.set", System.setProperty("robolectric.offline", "true"))
-      System.clearProperty("robolectric.offline")
+      put("property.offline.readback", System.getProperty("robolectric.offline"))
+      put("property.offline.propsReadback", System.getProperties().getProperty("robolectric.offline"))
+      put("property.offline.cleared", System.clearProperty("robolectric.offline"))
+      put("property.offline.afterClear", System.getProperty("robolectric.offline"))
       put("property.enabledSdks.cleared", System.clearProperty("robolectric.enabledSdks"))
+      // System.getProperties() must not reveal robolectric.* through any traversal, and writes must round-trip.
+      val props = System.getProperties()
+      put("property.props.names", props.stringPropertyNames().firstOrNull { it.contains("robolectric", ignoreCase = true) })
+      put("property.props.entries", props.entries.firstOrNull { (k, v) ->
+        k.toString().contains("robolectric", ignoreCase = true) || v.toString().contains("robolectric", ignoreCase = true)
+      }?.let { "${it.key}=${it.value}" })
+      val listOut = java.io.StringWriter().also { props.list(java.io.PrintWriter(it)) }.toString()
+      put("property.props.list", if (listOut.contains("robolectric", ignoreCase = true)) "leaked" else null)
+      val storeOut = java.io.StringWriter().also { props.store(it, null) }.toString()
+      put("property.props.store", if (storeOut.contains("robolectric", ignoreCase = true)) "leaked" else null)
+      put("props.os.name", props.getProperty("os.name"))
+      put("props.java.vm.name", props.getProperty("java.vm.name"))
+      props.setProperty("apksim.probe.view", "v1")
+      put("props.view.write", System.getProperty("apksim.probe.view"))
+      put("props.view.remove", props.remove("apksim.probe.view")?.toString())
+      // Replacing them all and putting the old ones back, as a test does: nothing is cleared by hand.
+      val tmp = System.getProperty("java.io.tmpdir")
+      for ((form, defaulted) in listOf("empty" to false, "wrapped" to true)) {
+        val old = System.getProperties()
+        System.setProperties(if (defaulted) java.util.Properties(old) else java.util.Properties())
+        System.setProperty("apksim.probe.$form", "v2")
+        val meanwhile = System.getProperty("apksim.probe.$form")
+        System.setProperties(old)
+        put("props.$form.meanwhile", meanwhile)
+        put("props.$form.left", System.getProperty("apksim.probe.$form"))
+        put("props.$form.tmpdir", (System.getProperty("java.io.tmpdir") == tmp).toString())
+      }
     }
   }
 
