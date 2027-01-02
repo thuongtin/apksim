@@ -10,9 +10,12 @@
     `Application.onCreate` what the app last set, on the default engine (`<slot>.device/component-states`) and on ART
     with `--data-slots NAME` (in the slot's image).
   - The change is on disk before the call returns on the default engine; ART saves its slot as it saves the files.
-  - `setComponentEnabledSettings` (API 33) is checked and kept like the single call.
+  - `setComponentEnabledSettings` (API 33) validates empty lists, state ranges, duplicates, `DONT_KILL_APP` conflicts and
+    declared classes before applying any entry, and is kept like the single call. Both engines reject states outside
+    0..4 and ignore the application-only states `DISABLED_USER` (3) and `DISABLED_UNTIL_USED` (4) for components.
   - A state set back to the default is forgotten, and the file goes with the last one. A component the installed version
-    no longer declares has no state. A damaged file is ignored and the app opens. `--fresh` clears the states.
+    no longer declares has no state. A corrupt file is ignored and the app opens; an unreadable file is not overwritten
+    during that session. `SlotLock` sweeps abandoned `component-states.*.tmp` files. `--fresh` clears the states.
   - An ART slot without a state is written in the older format, so older builds still open it.
 - Limits: a launch still starts the activity the manifest chooses, not a launcher alias the app enabled; the default
   engine does not keep the application's own enabled state; secondary processes and other apps in the manager's shared
@@ -22,6 +25,8 @@
     - `runtime/src/main/java/dev/apksim/health/ShadowSimPackageManager.java`
     - `runtime/src/main/java/dev/apksim/AppDataSlot.java`
     - `runtime/src/main/java/dev/apksim/SlotDevice.java`
+    - `runtime/src/main/java/dev/apksim/SlotLock.java`: sweeps abandoned `component-states.*.tmp` files
+    - `scripts/check-slot-writes.py`: verifies `component-states.*.tmp` sweep
     - `runtime/src/main/java/org/robolectric/android/controller/ActivityController.java`: its own enabling of an
       activity is not saved
     - `art/src/dev/apksim/art/Packages.java`, `DataSlot.java`, `AppRestarts.java`

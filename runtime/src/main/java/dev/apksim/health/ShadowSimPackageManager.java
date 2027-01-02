@@ -84,12 +84,27 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     return app != null ? app.getPackageName() : android.app.ActivityThread.currentPackageName();
   }
 
-  /** The system refuses a class the app's manifest lacks. Robolectric keeps a state for any name. */
+  private static void checkEnabledState(int state) {
+    if (state < PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        || state > PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED) {
+      throw new IllegalArgumentException("Invalid new component state: " + state);
+    }
+  }
+
+  /** The system refuses an unknown state or a class the app's manifest lacks. Robolectric keeps a state for any name. */
   @Implementation
   @Override
   protected void setComponentEnabledSetting(android.content.ComponentName component, int state, int flags) {
+    checkEnabledState(state);
     if (isOwn(component.getPackageName()) && !declared(component)) {
       throw new IllegalArgumentException("Component class " + component.getClassName() + " does not exist in " + component.getPackageName());
+    }
+    // AOSP PackageManagerService.setEnabledSettingInternalLocked accepts only DEFAULT, ENABLED and DISABLED for a
+    // component; DISABLED_USER and DISABLED_UNTIL_USED are for whole applications and leave a component unchanged.
+    if (state != PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+        && state != PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        && state != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
+      return;
     }
     synchronized (dev.apksim.ComponentStates.class) {  // two threads' calls reach the file in the order they reach the map
       super.setComponentEnabledSetting(component, state, flags);
@@ -101,6 +116,36 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
   @Implementation(minSdk = 33)
   @Override
   protected void setComponentEnabledSettings(java.util.List<PackageManager.ComponentEnabledSetting> settings) {
+    if (settings == null || settings.isEmpty()) {
+      throw new IllegalArgumentException("The list of enabled settings is empty");
+    }
+    for (PackageManager.ComponentEnabledSetting each : settings) {
+      checkEnabledState(each.getEnabledState());
+    }
+    if (settings.size() > 1) {
+      java.util.Set<String> seenPackages = new java.util.HashSet<>();
+      java.util.Set<android.content.ComponentName> seenComponents = new java.util.HashSet<>();
+      java.util.Map<String, Integer> flagsByPackage = new java.util.HashMap<>();
+      for (PackageManager.ComponentEnabledSetting each : settings) {
+        android.content.ComponentName component = each.getComponentName();
+        if (component != null) {
+          String pkg = component.getPackageName();
+          if (!seenComponents.add(component)) {
+            throw new IllegalArgumentException("The component " + component + " is duplicated");
+          }
+          int flag = each.getEnabledFlags() & PackageManager.DONT_KILL_APP;
+          Integer prev = flagsByPackage.putIfAbsent(pkg, flag);
+          if (prev != null && prev != flag) {
+            throw new IllegalArgumentException("A conflict of the DONT_KILL_APP flag between components in the package " + pkg);
+          }
+        } else {
+          String pkg = each.getPackageName();
+          if (!seenPackages.add(pkg)) {
+            throw new IllegalArgumentException("The package " + pkg + " is duplicated");
+          }
+        }
+      }
+    }
     for (PackageManager.ComponentEnabledSetting each : settings) {
       android.content.ComponentName component = each.getComponentName();
       if (component != null && isOwn(component.getPackageName()) && !declared(component)) {
