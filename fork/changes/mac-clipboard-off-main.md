@@ -1,6 +1,6 @@
 # The Mac's clipboard is never waited for
 
-- PR: pending, on thuongtin/apksim
+- PR: #188, on thuongtin/apksim
 - Why: the app's main thread read the Mac's pasteboard and waited. An app that had only promised its data answered
   late, and `--anr-timeout` ended the running app.
 - Behavior to keep:
