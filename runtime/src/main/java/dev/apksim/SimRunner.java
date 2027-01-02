@@ -73,11 +73,11 @@ public class SimRunner extends RobolectricTestRunner {
     // device (issue 506). Robolectric reads it at every relayout; --jvm -Drobolectric.windowManager.useRequestedSize=false
     // (a cold launch) keeps the old frames.
     if (System.getProperty("robolectric.windowManager.useRequestedSize") == null) {
-      System.setProperty("robolectric.windowManager.useRequestedSize", "true");
+      AppProperties.setEngines("robolectric.windowManager.useRequestedSize", "true");
     }
     // "media" is MediaStoreProvider's (InstallState): without this Robolectric puts its FakeMediaProvider there.
     if (System.getProperty("robolectric.installFakeMediaProvider") == null) {
-      System.setProperty("robolectric.installFakeMediaProvider", "false");
+      AppProperties.setEngines("robolectric.installFakeMediaProvider", "false");
     }
     // Bouncy Castle tests each RSA modulus it reads for primality unless told not to. RobolectricTestRunner does, under
     // the relocated name (scripts/relocate-libs.java), which only the runtime's copy reads. An app's own copy, first in

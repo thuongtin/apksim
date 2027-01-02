@@ -503,6 +503,23 @@ live changes. DataSlotTest covers both restarts, repeated opens, corrupt images 
   Running instances only (seeded in `AppDataSlot` after `SlotDevice.take`). The test app's `apksim://slot` shows
   `/sys/devices/apksim-test/state` ("sysfs: 1") with a Reread button.
 
+## The folder an app's data is in
+
+On the default engine the app's `dataDir` is a link in Robolectric's temporary folder,
+`<state>/tmp/<pid>/device-<number>/<package>-dataDir`, to the data slot (`AppDataSlot`); its canonical path is the slot's,
+`cache/data/<package>/<slot>`. Robolectric names the folder `robolectric-Host_run<number>`, which an app read in every path
+it was given, beside the name of the device it was launched as. `relocate-libs.java` (`patchTempDirectory`) has
+`TempDirectory` ask `TempFolders` for the name: `device-` for a launch, Robolectric's own for a test run (`--instrument`).
+It fails the build if what it patches is gone. The device-protected folder (`deviceDataDir`) is beside it and changes with it.
+
+As before, the path differs at each launch (the PID and the number), so an absolute path an app saved in an earlier launch
+names nothing; a slot written by a build with the old name opens as it did. Not done: a device's `/data/user/0/<package>`.
+It would be the same at each launch, but `DevicePaths` maps only `/storage/emulated/0` and a few system files for native
+code: the whole data tree would need mapping there, in every helper process and on the hosts that have no interposer, and
+every host tool that reads an app's path would need to map it back. `sourceDir` and `nativeLibraryDir` are the Mac's paths too.
+
+Checked by `scripts/check-device-identity.py`: nothing `DeviceProbe` reads, the folders among it, says "robolectric".
+
 ## AccountManager
 
 `ShadowSimAccountManager` over `AccountStore` (default engine). Robolectric's shadow kept accounts in each
