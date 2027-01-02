@@ -975,6 +975,22 @@ final class Packages {
     return target;
   }
 
+  /** The states the app set, for the slot and a restart of its process: a device keeps them with the install. */
+  Map<String, Integer> keptStates() { return new java.util.TreeMap<>(enabled); }
+
+  /** What an earlier run set, without the classes this version's manifest lacks. */
+  void restoreStates(Map<String, Integer> saved) {
+    for (var each : saved.entrySet()) {
+      String name = each.getKey();
+      int state = each.getValue();
+      if (state < 1 || state > 4) continue;
+      boolean declared = name.equals(pkg(vm)) || vm.framework.manifest == null;
+      if (!declared) for (Kind kind : Kind.values())
+        if (kind != Kind.APPLICATION && vm.framework.manifest.component(kind, name) != null) declared = true;
+      if (declared) enabled.put(name, state);
+    }
+  }
+
   String known(Object peer) {
     Component target = own(peer);
     if (vm.framework.manifest != null) for (Kind kind : Kind.values())

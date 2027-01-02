@@ -91,7 +91,26 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     if (isOwn(component.getPackageName()) && !declared(component)) {
       throw new IllegalArgumentException("Component class " + component.getClassName() + " does not exist in " + component.getPackageName());
     }
-    super.setComponentEnabledSetting(component, state, flags);
+    synchronized (dev.apksim.ComponentStates.class) {  // two threads' calls reach the file in the order they reach the map
+      super.setComponentEnabledSetting(component, state, flags);
+      dev.apksim.ComponentStates.changed(component, state);  // a device keeps it with the install
+    }
+  }
+
+  /** Each through the one above: Robolectric wrote its map itself, past the check and the slot. All or none, as the system. */
+  @Implementation(minSdk = 33)
+  @Override
+  protected void setComponentEnabledSettings(java.util.List<PackageManager.ComponentEnabledSetting> settings) {
+    for (PackageManager.ComponentEnabledSetting each : settings) {
+      android.content.ComponentName component = each.getComponentName();
+      if (component != null && isOwn(component.getPackageName()) && !declared(component)) {
+        throw new IllegalArgumentException("Component class " + component.getClassName() + " does not exist in " + component.getPackageName());
+      }
+    }
+    for (PackageManager.ComponentEnabledSetting each : settings) {
+      if (each.getComponentName() == null) super.setComponentEnabledSettings(java.util.List.of(each));  // Robolectric's to answer, as before
+      else setComponentEnabledSetting(each.getComponentName(), each.getEnabledState(), each.getEnabledFlags());
+    }
   }
 
   private boolean declared(android.content.ComponentName component) {

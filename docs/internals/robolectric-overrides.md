@@ -371,7 +371,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   dispatches `surfaceDestroyed` before `onStop`. Other windows keep the old behaviour. Ninth, a headset's activity
   that is made again is told to `XrScene` (`madeAgain`, xr.md): it is in the space of the one before. Tenth, an
   activity that was started on another display is made again there (`stayOn`, glasses.md). At an upgrade,
-  re-apply all ten (the comment at the top of the file lists them).
+  re-apply all eleven (the comment at the top of the file lists them). The eleventh: the controller enables an
+  activity's component before it attaches it, and that is not saved as a state the app chose
+  (`ComponentStates.notTheApps`; storage-and-device.md "Component enabled states").
   The four places where it ran the main looper until nothing was due call
   `ApksimLooper.idleStarting`, which stops after 100 ms in a running instance (a test run keeps Robolectric's idle).
 - `org.robolectric.shadows.ApksimLooper` (apksim's own, in that package for its package-private parts:

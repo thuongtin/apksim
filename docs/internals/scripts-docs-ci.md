@@ -929,6 +929,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   instance's own adb server, no adb binary), a refused `am force-stop` (the jobs stay), with a new version of it, a damaged, cut and other-version file, `--fresh`
   and a manifest without the boot permission, then the override deadline live, restored and on the ART engine (after
   `build-art.sh`), by the fixture in testapks/job-fixture, in a temporary `APKSIM_HOME`, without standbys),
+  `component-state-check.sh` (run by hand on the Mac, in no CI job: component enabled states over closing the app and
+  opening it on the same data, a new version without one component, states set back to the default, a damaged file and
+  `--fresh`, then the same launches on the ART engine with a data slot (after `build-art.sh`), by the fixture in
+  testapks/component-fixture, in a temporary `APKSIM_HOME`, without standbys),
   `legacy-http-check.sh` (CI quick check, with `--launch` on the Mac, and `--launch-only` in ci-smoke's app leg: the shared
   library `org.apache.http.legacy`, statically through `legacy-http.java`, which also makes the jar for `build.sh`, and by
   launching `testapks/legacy-http-fixture`, on the Mac also with a per-APK AOT cache, whose classes it verifies;

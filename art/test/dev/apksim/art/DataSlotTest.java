@@ -397,6 +397,36 @@ public final class DataSlotTest {
     try (var slot = DataSlot.open(guest(), "settings", false)) { /* old format without settings */ }
   }
 
+  /** The enabled states of components are in the image, and an image without any keeps the format older builds open. */
+  private static void states(Path folder) throws Exception {
+    Vm first = guest();
+    try (var slot = DataSlot.open(first, "states", true)) {
+      Packages.of(first).enabled.put("check.client.Marker", 2);
+      DeviceSettings.applySettings(first, List.of("global:marker=1"), false, false);
+    }
+    Path path = folder.resolve("states-0.bin");
+    expect(java.nio.ByteBuffer.wrap(Files.readAllBytes(path)).getInt(), 0x41525403);
+    Vm next = guest();
+    try (var slot = DataSlot.open(next, "states", false)) {
+      expect(Packages.of(next).keptStates(), java.util.Map.of("check.client.Marker", 2));
+      expect(DeviceSettings.snapshot(next), java.util.Map.of("global.marker", "1"));
+      Packages.of(next).enabled.clear();
+    }
+    expect(java.nio.ByteBuffer.wrap(Files.readAllBytes(path)).getInt(), 0x41525402);
+    Vm third = guest();
+    try (var slot = DataSlot.open(third, "states", false)) {
+      expect(Packages.of(third).keptStates().isEmpty(), true);
+      expect(DeviceSettings.snapshot(third), java.util.Map.of("global.marker", "1"));
+      Packages.of(third).enabled.put("check.client.Marker", 1);
+      DeviceSettings.shell(third, List.of("settings", "delete", "global", "marker"));
+    }
+    Vm fourth = guest();
+    try (var slot = DataSlot.open(fourth, "states", false)) {
+      expect(Packages.of(fourth).keptStates(), java.util.Map.of("check.client.Marker", 1));
+      expect(DeviceSettings.snapshot(fourth).isEmpty(), true);
+    }
+  }
+
   private static void restart(String slots) throws Exception {
     var environment = new Main.Environment(false, 1, 1, null, List.of(), List.of(), List.of(), true,
         List.of(), List.of(), null, null, null, 1, List.of(), 120, DeviceIdentity.DEFAULT,
@@ -571,6 +601,7 @@ public final class DataSlotTest {
       }
       attributes();
       settings(tmp.resolve("cache/art-data/pkg-check.client"));
+      states(tmp.resolve("cache/art-data/pkg-check.client"));
       links();
       restart(null);
       restart("relaunch");

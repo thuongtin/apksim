@@ -20,8 +20,8 @@ import static java.nio.file.StandardOpenOption.*;
 /** An opt-in ART slot is one atomically replaced image, never a directory tree supplied by the guest.
  * Take it before application startup. Close after guest threads stop and before database file cleanup. */
 final class DataSlot implements AutoCloseable {
-  private static final int MAGIC = 0x41525401, WITH_SETTINGS = 0x41525402;
-  static final int MAX_SETTINGS = 4096, MAX_SETTING_BYTES = 4 << 20;
+  private static final int MAGIC = 0x41525401, WITH_SETTINGS = 0x41525402, WITH_STATES = 0x41525403;
+  static final int MAX_SETTINGS = 4096, MAX_SETTING_BYTES = 4 << 20, MAX_STATES = 16384;
   private static final Set<Path> claimed = new HashSet<>();
   private Vm vm;
   private final Path path;
@@ -94,10 +94,10 @@ final class DataSlot implements AutoCloseable {
     try (DataInputStream in = new DataInputStream(new CheckedInputStream(
         new BufferedInputStream(Files.newInputStream(path, READ, NOFOLLOW_LINKS)), checksum))) {
       int format = in.readInt();
-      if (format != MAGIC && format != WITH_SETTINGS) throw new IOException("unknown ART data slot format");
+      if (format != MAGIC && format != WITH_SETTINGS && format != WITH_STATES) throw new IOException("unknown ART data slot format");
       vm.storage.restore(in);
       var settings = new java.util.HashMap<String, String>();
-      if (format == WITH_SETTINGS) {
+      if (format != MAGIC) {
         int count = in.readInt(), remaining = MAX_SETTING_BYTES;
         if (count < 0 || count > MAX_SETTINGS) throw new IOException("invalid ART slot settings count");
         for (int i = 0; i < count; i++) {
@@ -112,9 +112,19 @@ final class DataSlot implements AutoCloseable {
             throw new IOException("duplicate ART slot setting");
         }
       }
+      // The enabled states the app gave its components, which a device keeps with the install.
+      var states = new java.util.HashMap<String, Integer>();
+      if (format == WITH_STATES) {
+        int count = in.readInt();
+        if (count < 0 || count > MAX_STATES) throw new IOException("invalid ART slot component state count");
+        for (int i = 0; i < count; i++) {
+          if (states.put(in.readUTF(), in.readInt()) != null) throw new IOException("duplicate ART slot component state");
+        }
+      }
       long expected = checksum.getValue();
       if (in.readLong() != expected || in.read() != -1) throw new IOException("corrupt ART data slot");
       DeviceSettings.restore(vm, settings);
+      Packages.of(vm).restoreStates(states);
     }
   }
 
@@ -127,10 +137,12 @@ final class DataSlot implements AutoCloseable {
            DataOutputStream out = new DataOutputStream(new CheckedOutputStream(
                new BufferedOutputStream(Channels.newOutputStream(file)), checksum))) {
         var settings = DeviceSettings.persistent(vm);
-        // Keep the original image format for slots without saved settings.
-        out.writeInt(settings.isEmpty() ? MAGIC : WITH_SETTINGS);
+        var states = Packages.of(vm).keptStates();
+        if (states.size() > MAX_STATES) throw new IOException("too many ART slot component states");
+        // Keep the earlier image formats for slots without saved settings or component states: an older build opens those.
+        out.writeInt(!states.isEmpty() ? WITH_STATES : settings.isEmpty() ? MAGIC : WITH_SETTINGS);
         vm.storage.save(out);
-        if (!settings.isEmpty()) {
+        if (!settings.isEmpty() || !states.isEmpty()) {
           if (settings.size() > MAX_SETTINGS) throw new IOException("too many ART slot settings");
           out.writeInt(settings.size());
           int remaining = MAX_SETTING_BYTES;
@@ -142,6 +154,13 @@ final class DataSlot implements AutoCloseable {
             out.writeUTF(entry.getKey());
             out.writeInt(bytes.length);
             out.write(bytes);
+          }
+        }
+        if (!states.isEmpty()) {
+          out.writeInt(states.size());
+          for (var entry : states.entrySet()) {
+            out.writeUTF(entry.getKey());
+            out.writeInt(entry.getValue());
           }
         }
         out.writeLong(checksum.getValue());
