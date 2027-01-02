@@ -68,7 +68,7 @@ RESTRICT = "-Wl,-sectcreate,__RESTRICT,__restrict,/dev/null"
 TARGETS = (
     Target(
         "libsimwindow.dylib",
-        ("simwindow.m", "canvas.m", "agentsession.m"),
+        ("simwindow.m", "canvas.m", "agentsession.m", "macclipboard.m"),
         ("-O2", "-fobjc-arc"),
         (
             "-framework", "Cocoa",

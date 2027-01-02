@@ -1070,6 +1070,9 @@ jobs:
         run: python3 scripts/app-shell-check.py
       - name: The window's surfaces
         run: scripts/window-surfaces-check.sh
+      - name: The Mac clipboard, never waited for
+        if: ${{ !cancelled() }}
+        run: scripts/mac-clipboard-check.sh
       - name: NativeActivity fixture
         if: ${{ !cancelled() }}
         env:

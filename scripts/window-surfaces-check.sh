@@ -149,5 +149,5 @@ clang -O2 -fobjc-arc -Inative -I"$JDK/include" -I"$JDK/include/darwin" \
   -framework Cocoa -framework Accelerate -framework QuartzCore -framework Metal -framework SceneKit \
   -framework IOSurface -framework AVFoundation -framework CoreMedia -framework CoreVideo \
   -framework UniformTypeIdentifiers -framework AuthenticationServices \
-  "$tmp/probe.m" native/canvas.m native/agentsession.m -o "$tmp/probe"
+  "$tmp/probe.m" native/canvas.m native/agentsession.m native/macclipboard.m -o "$tmp/probe"
 "$tmp/probe"

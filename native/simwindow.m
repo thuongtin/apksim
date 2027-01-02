@@ -14,6 +14,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #import "canvas.h"
+#import "macclipboard.h"
 #include "hoststrings.h"
 
 enum { EV_DOWN = 0, EV_UP = 1, EV_MOVE = 2, EV_WHEEL = 3, EV_BACK = 4, EV_CLOSE = 5, EV_CHAR = 6, EV_KEY = 7, EV_COMMAND = 8,
@@ -135,16 +136,17 @@ static volatile int closeHides;  // SimWindow.closeHides: the close button hides
 static AVAssetWriter *recWriter;  // screen recording, below
 static void recordFrame(IOSurfaceRef s);
 
-static int pasteClipboard(void) {
-  NSString *text = [[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString];
-  int n = 0;
-  for (NSUInteger i = 0; i < text.length; i++) {
-    unichar ch = [text characterAtIndex:i];
-    if (ch == '\n' || ch == '\r') continue;  // A copied password often carries a trailing newline.
-    post(EV_CHAR, 0, 1, (float)ch);  // y 1: pasted (SimWindow.PASTED), which the flight recorder leaves out
-    n++;
-  }
-  return n;
+static const double CLIPBOARD_SECONDS = 2;  // how long `paste` and Cmd+V wait for the Mac's clipboard
+
+// Cmd+V: types the clipboard's text once it has arrived, without the window waiting for it (macclipboard.m).
+static void pasteClipboard(void) {
+  macClipboardAsk(CLIPBOARD_SECONDS, ^(NSString *text, BOOL ok) {
+    for (NSUInteger i = 0; i < text.length; i++) {
+      unichar ch = [text characterAtIndex:i];
+      if (ch == '\n' || ch == '\r') continue;  // A copied password often carries a trailing newline.
+      post(EV_CHAR, 0, 1, (float)ch);  // y 1: pasted (SimWindow.PASTED), which the flight recorder leaves out
+    }
+  });
 }
 
 // ---------------------------------------------------------------- menu bar
@@ -330,6 +332,8 @@ static void layoutAfterZoom(void);
     [launchedOver activateWithOptions:0];
   }
 }
+- (void)applicationDidBecomeActive:(NSNotification *)n { macClipboardSetActive(YES); }
+- (void)applicationDidResignActive:(NSNotification *)n { macClipboardSetActive(NO); }
 - (void)applicationDidHide:(NSNotification *)n { canvasChanged(); }
 - (void)applicationDidUnhide:(NSNotification *)n {
   if (minimizeWhenUnhidden) applyWindowMode(WIN_MINIMIZED);
@@ -2856,26 +2860,50 @@ JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeSetMenuState(JNIEnv *env,
   });
 }
 
-JNIEXPORT jlong JNICALL Java_dev_apksim_SimWindow_nativeClipboardChangeCount(JNIEnv *env, jclass c) {
-  return (jlong)[NSPasteboard generalPasteboard].changeCount;
-}
-
-// Puts the app's copied text on the Mac clipboard; returns the new change count, so the copy is not read back.
-JNIEXPORT jlong JNICALL Java_dev_apksim_SimWindow_nativeSetClipboardText(JNIEnv *env, jclass c, jstring jtext) {
+static NSString *stringOf(JNIEnv *env, jstring jtext) {
   const jchar *chars = (*env)->GetStringChars(env, jtext, NULL);
   NSString *text = [NSString stringWithCharacters:chars length:(NSUInteger)(*env)->GetStringLength(env, jtext)];
   (*env)->ReleaseStringChars(env, jtext, chars);
-  __block long count = 0;
-  dispatch_semaphore_t done = dispatch_semaphore_create(0);
-  onMain(^{
-    NSPasteboard *pb = [NSPasteboard generalPasteboard];
-    [pb clearContents];
-    [pb setString:text forType:NSPasteboardTypeString];
-    count = pb.changeCount;
-    dispatch_semaphore_signal(done);
-  });
-  dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
-  return (jlong)count;
+  return text;
+}
+
+static jstring javaString(JNIEnv *env, NSString *text) {
+  if (!text) return NULL;
+  NSUInteger n = text.length;
+  unichar *buf = malloc(n * sizeof(unichar) + 1);
+  [text getCharacters:buf range:NSMakeRange(0, n)];
+  jstring r = (*env)->NewString(env, buf, (jsize)n);
+  free(buf);
+  return r;
+}
+
+// The Mac's clipboard (macclipboard.m): none of these waits for it.
+JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeClipboardSelect(JNIEnv *env, jclass c, jstring name) {
+  macClipboardSelect(stringOf(env, name));
+}
+
+JNIEXPORT jstring JNICALL Java_dev_apksim_SimWindow_nativeClipboardSync(JNIEnv *env, jclass c) {
+  return javaString(env, macClipboardSync());
+}
+
+JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeSetClipboardText(JNIEnv *env, jclass c, jstring jtext) {
+  macClipboardWrite(stringOf(env, jtext));
+}
+
+// The control channel's `paste` and `clipboard` read now: 0 while it is on the way, then 1, or -1 for no answer.
+static _Atomic int asked;
+
+JNIEXPORT void JNICALL Java_dev_apksim_SimWindow_nativeClipboardAsk(JNIEnv *env, jclass c) {
+  asked = 0;
+  macClipboardAsk(CLIPBOARD_SECONDS, ^(NSString *text, BOOL ok) { asked = ok ? 1 : -1; });
+}
+
+JNIEXPORT jint JNICALL Java_dev_apksim_SimWindow_nativeClipboardAsked(JNIEnv *env, jclass c) {
+  return asked;
+}
+
+JNIEXPORT jstring JNICALL Java_dev_apksim_SimWindow_nativeClipboardText(JNIEnv *env, jclass c) {
+  return javaString(env, macClipboardLatest());
 }
 
 // Fills out[] with {type, x, y, v} and returns 1, or returns 0 if the queue is empty.
@@ -3042,36 +3070,6 @@ JNIEXPORT jstring JNICALL Java_dev_apksim_SimWindow_nativeVsyncStats(JNIEnv *env
     vsShown = vsRepeated = vsReplaced = 0;
   }
   return (*env)->NewStringUTF(env, out);
-}
-
-// For the control channel's `paste`: same path as Cmd+V. Returns how many characters were queued.
-JNIEXPORT jstring JNICALL Java_dev_apksim_SimWindow_nativeClipboardText(JNIEnv *env, jclass c) {
-  // On the main thread, like Cmd+V: read from another thread, NSPasteboard can hand back what it held before.
-  __block NSString *text = nil;
-  dispatch_semaphore_t done = dispatch_semaphore_create(0);
-  onMain(^{
-    text = [[[NSPasteboard generalPasteboard] stringForType:NSPasteboardTypeString] copy];
-    dispatch_semaphore_signal(done);
-  });
-  dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
-  if (!text) return NULL;
-  NSUInteger n = text.length;
-  unichar *buf = malloc(n * sizeof(unichar) + 1);
-  [text getCharacters:buf range:NSMakeRange(0, n)];
-  jstring r = (*env)->NewString(env, buf, (jsize)n);
-  free(buf);
-  return r;
-}
-
-JNIEXPORT jint JNICALL Java_dev_apksim_SimWindow_nativePaste(JNIEnv *env, jclass c) {
-  __block int n = 0;
-  dispatch_semaphore_t done = dispatch_semaphore_create(0);
-  onMain(^{
-    n = pasteClipboard();
-    dispatch_semaphore_signal(done);
-  });
-  dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
-  return n;
 }
 
 // ---------------------------------------------------------------- window mode (`window show|hide|...`)

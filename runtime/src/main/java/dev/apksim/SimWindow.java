@@ -231,9 +231,15 @@ final class SimWindow {
 
   private static native String nativeDisplayInfo();
 
-  private static native int nativePaste();
-
   private static native String nativeClipboardText();
+
+  private static native void nativeClipboardSelect(String pasteboard);
+
+  private static native String nativeClipboardSync();
+
+  private static native void nativeClipboardAsk();
+
+  private static native int nativeClipboardAsked();
 
   /**
    * Whether the app's clipboard follows the Mac's, both ways. Not for a beamed instance (BeamSandbox): a web site's app
@@ -241,17 +247,51 @@ final class SimWindow {
    * visitor can press there, still types the clipboard in.
    */
   private static boolean macClipboard() {
-    return !headless && !BeamSandbox.ON;
+    if (headless || BeamSandbox.ON) return false;
+    if (!clipboardSelected) {
+      clipboardSelected = true;
+      // Checks only: a pasteboard of their own, so that the Mac's clipboard is left alone.
+      String board = System.getProperty("apksim.testPasteboard");
+      if (board != null) nativeClipboardSelect(board);
+    }
+    return true;
   }
 
-  /** The Mac clipboard's text, or null. */
+  private static boolean clipboardSelected, clipboardAsking, clipboardUnanswered;
+
+  /**
+   * Whether the `paste` or `clipboard` command has to wait, without blocking, for a fresh read of the Mac's clipboard:
+   * the first call asks for it, and the caller asks again until this is false (answered, or not in time). Main thread.
+   */
+  static boolean awaitsClipboard(String[] a) {
+    boolean reads = a[0].equals("paste") || a[0].equals("clipboard") && !(a.length > 2 && a[1].equals("set"));
+    if (!reads || !macClipboard()) return false;
+    if (!clipboardAsking) {
+      clipboardAsking = true;
+      nativeClipboardAsk();
+    }
+    int asked = nativeClipboardAsked();
+    if (asked == 0) return true;
+    clipboardAsking = false;
+    clipboardUnanswered = asked < 0;
+    return false;
+  }
+
+  /** Whether the read the command just waited for got no answer. */
+  static boolean takeClipboardUnanswered() {
+    boolean unanswered = clipboardUnanswered;
+    clipboardUnanswered = false;
+    return unanswered;
+  }
+
+  /** The Mac clipboard's text as last read or written, or null: never waits for the Mac. */
   static String clipboardText() {
     return macClipboard() ? nativeClipboardText() : null;
   }
 
-  /** Types the Mac clipboard's text into the app, like Cmd+V in the window. */
-  static int paste() {
-    return headless ? 0 : nativePaste();
+  /** What another app on the Mac copied since the last call, or null. Starts following the Mac's clipboard. */
+  static String clipboardSync() {
+    return macClipboard() ? nativeClipboardSync() : null;
   }
 
   /**
@@ -505,14 +545,9 @@ final class SimWindow {
     if (!headless) nativeSetMenuState(tag, on);
   }
 
-  /** NSPasteboard's change count: it moves whenever anything on the Mac copies. -1 without a window. */
-  static long clipboardChangeCount() {
-    return macClipboard() ? nativeClipboardChangeCount() : -1;
-  }
-
-  /** Puts text on the Mac clipboard and returns the new change count. */
-  static long setClipboardText(String text) {
-    return macClipboard() ? nativeSetClipboardText(text) : -1;
+  /** Puts text on the Mac clipboard, without waiting for it. */
+  static void setClipboardText(String text) {
+    if (macClipboard()) nativeSetClipboardText(text);
   }
 
   static boolean isHeadless() {
@@ -819,7 +854,5 @@ final class SimWindow {
 
   private static native void nativeSetMenuState(int tag, boolean on);
 
-  private static native long nativeClipboardChangeCount();
-
-  private static native long nativeSetClipboardText(String text);
+  private static native void nativeSetClipboardText(String text);
 }

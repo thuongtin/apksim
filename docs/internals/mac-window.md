@@ -203,7 +203,18 @@ each only while the device has it and the app has not hidden it (`wshot` shows t
 slot and the Wi-Fi/battery `W-60` to `W-16` point slot at the current zoom (`deviceScale`), shifting the clock
 8 points right or the right icons 8 points left of an overlapping camera (clamped clear of the clock). Streamed
 bars use the device density instead, with the same distances in dp.
-In an ordinary Mac window the Mac and app clipboards stay in sync both ways. mailto links the
+In an ordinary Mac window the Mac and app clipboards stay in sync both ways, as plain text. Neither the app's main
+thread nor the window's ever waits for the Mac's pasteboard (`native/macclipboard.m`): reading one asks the app that
+copied for data it may only have promised, which can take seconds or never come, and `--anr-timeout` then ended the
+app (the main thread in `nativeClipboardText` for 5 s). Reads and writes run on queues of their own. Contents are read
+only when the change count moved, and on their own only while the app is the active one (a window in the background
+syncs when it is activated, as a device lets only the app in front read); `paste`, `clipboard` and Cmd+V read
+whenever asked, waiting at most 2 s without blocking (`paste` then fails with "the Mac's clipboard did not answer").
+A read that hangs is not repeated for the same contents; newer contents get their own after 2 s, with at most 4 left
+hanging, and an answer that arrives after a newer copy (the Mac's or the app's) is dropped. Cmd+V types once the text
+has arrived, so keys typed during a slow one go first. Checked by `scripts/mac-clipboard-check.sh`, on a pasteboard of
+its own (`-Dapksim.testPasteboard=NAME` does the same for a whole instance, checks only). Not done: the WebView's own
+pasteboard and the "Open URL" and file panels, which wait for the user. mailto links the
 app opens outside itself go to the Mac's mail app, http(s) ones to the instance's own browser (browser.md), sign-ins
 included (a headless, background or beamed instance hands nothing to the Mac: below). The app's PackageManager finds a browser for any http(s) VIEW
 (`InstallState.standInBrowser`: Chrome's package, behind the app's own filters and other apps'), when its `<queries>` let
