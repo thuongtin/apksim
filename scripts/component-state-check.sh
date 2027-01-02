@@ -92,6 +92,8 @@ cp "$TMP/kept" "$FILE"
 printf 'dev.apksim.componentfixture.Nowhere=2\ndev.apksim.componentfixture.Plain=9\n' >> "$FILE"
 launch component-fixture.apk
 says "a class the app lacks and a state that is none are passed over" "componentfixture: states $SET"
+quit
+if grep -qE 'Nowhere|=9' "$FILE"; then fail "the lines passed over are still in the file"; else echo "ok   and leave the file"; fi
 
 launch component-fixture.apk --fresh
 says "--fresh starts with the manifest's states" "$NEW"

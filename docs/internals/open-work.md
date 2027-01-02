@@ -14,10 +14,13 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   where it is only in ours, the app's data and "the system" disagree at the next launch. Component enabled states are
   kept now (storage-and-device.md "Component enabled states"). Left, by reading the code, none run. Default engine:
   the application's own enabled state, notification channels and groups, dynamic and pinned shortcuts, MIME groups,
-  the app's night mode, app op modes, the installer an app sets, bound widget ids. ART, even with a named slot:
+  the app's night mode, app op modes, the installer an app sets, bound widget ids, persisted URI permissions (an
+  app that saved a folder picked through the Storage Access Framework finds `getPersistedUriPermissions` empty),
+  permissions added with `addPermission`, the instant app cookie. Also which activity a launch starts: the manifest's,
+  not the launcher alias the app enabled. ART, even with a named slot:
   permission grants, per-app locales and night mode, accounts, persisted jobs, Android Keystore keys (the slot's files
   stay, so what such a key encrypted could not be read again: inferred), `firstInstallTime`, channels, shortcuts, MIME
-  groups, widget ids. Each wants what the component states got: a fixture that prints the state in
+  groups, widget ids, persisted URI permissions, and a secondary process has no component states. Each wants what the component states got: a fixture that prints the state in
   `Application.onCreate` of the next launch, and an emulator's lines over `am force-stop` to expect. Alarms are not in
   the list: a device loses them at a restart too.
 - **`android:process` (issue 877):** an app runs as one JVM process, so components declared in another process

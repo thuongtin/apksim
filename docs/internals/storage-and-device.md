@@ -631,7 +631,7 @@ client id was new at each launch.
   `AppDataSlot.packageInstalled` applies it before `PersistedJobs` and before any of the app's code. So `--fresh`,
   `ctl.py erase`, instance backup, restore and delete cover it as they cover the folder. A line for a class the
   installed version does not declare, or with a state that is none, is passed over (a device drops the state of a
-  component an update removed); a file that cannot be read is ignored with one line on stderr and replaced at the next
+  component an update removed) and the file is written again without it; a file that cannot be read is ignored with one line on stderr and replaced at the next
   change. Robolectric's `ActivityController` enables each activity it starts; that is the runtime's own step and is
   not saved (`ComponentStates.notTheApps`), so the file holds only what the app chose. The list form goes through the single setter, so it has the same check of the class and is kept too
   (Robolectric wrote its map directly).
@@ -644,11 +644,16 @@ Checked on an Android 16 emulator (API 36, Google APIs image) with testapks/comp
 `adb install -r` of a version without one component: the lines `scripts/component-state-check.sh` expects on both
 engines are the ones it printed. `DataSlotTest` covers the slot's format.
 
-Not done: the default engine does not keep the application's own enabled state (`setApplicationEnabledSetting`; ART's
-slot does, as it is in the same map); a secondary process
-(`--processes declared`) reads the states and saves none, and another app in the manager's shared JVM saves none; an
-older apksim neither reads nor removes the file, so going forward again brings back the states last saved; test runs
-have no slot and keep nothing.
+Not done: which activity a launch starts is still the manifest's choice on both engines, so an app that switches its
+launcher `activity-alias` is started on the one its manifest enables while `getLaunchIntentForPackage` names the one it
+enabled (a device's launcher starts that one), and on the default engine `ActivityController` still enables in memory
+the activity it starts, so a launched activity the app had disabled reads enabled once it is attached (the file keeps
+what the app set); the default engine does not keep the application's own enabled state
+(`setApplicationEnabledSetting`; ART's slot does, as it is in the same map); on the default engine a secondary process
+(`--processes declared`) reads the states and saves none, and on ART it has no slot and starts from the manifest's;
+another app in the manager's shared JVM saves none; an older apksim neither reads nor removes the file, so going forward
+again brings back the states last saved; test runs have no slot and keep nothing. The check is run by hand on the Mac,
+in no CI job; `DataSlotTest` is in CI's `art-check.py`.
 
 ## Resources on ART
 

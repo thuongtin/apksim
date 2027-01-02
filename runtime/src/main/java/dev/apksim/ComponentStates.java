@@ -30,11 +30,13 @@ public final class ComponentStates {
   private static Path file;  // null: nothing is kept
   private static final Map<String, String> kept = new TreeMap<>();
   private static boolean loading;
+  private static boolean unsaved;  // a write failed: the file is behind what is kept
 
   /** Once the package manager has the app and before any of its code runs: what an earlier run left. */
   static synchronized void load() {
     file = null;
     kept.clear();
+    unsaved = false;
     Path dir = SlotDevice.currentDir();
     String pkg = System.getProperty("apksim.package");
     if (dir == null || pkg == null) return;
@@ -72,7 +74,22 @@ public final class ComponentStates {
       loading = false;
     }
     // Another process of the app reads what the default one keeps and saves nothing of its own.
-    if (!AppProcesses.other()) file = from;
+    if (AppProcesses.other()) return;
+    file = from;
+    // A line passed over is gone from the file too, as a device forgets the state of a component an update removed:
+    // or the version that has the class again would find it.
+    if (kept.size() != saved.size()) save();
+  }
+
+  private static void save() {
+    try {
+      if (kept.isEmpty()) Files.deleteIfExists(file);
+      else SlotDevice.write(file, kept, COMMENT);
+      unsaved = false;
+    } catch (IOException | RuntimeException e) {
+      unsaved = true;  // the next change writes it, also one to the state it has
+      System.err.println("[apksim] could not save component states: " + e);
+    }
   }
 
   private static final ThreadLocal<Boolean> QUIET = new ThreadLocal<>();
@@ -96,13 +113,8 @@ public final class ComponentStates {
     if (loading || QUIET.get() != null || file == null || !component.getPackageName().equals(System.getProperty("apksim.package"))) return;
     String now = state == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT ? null : String.valueOf(state);
     String before = now == null ? kept.remove(component.getClassName()) : kept.put(component.getClassName(), now);
-    if (java.util.Objects.equals(before, now)) return;
-    try {
-      if (kept.isEmpty()) Files.deleteIfExists(file);
-      else SlotDevice.write(file, kept, COMMENT);
-    } catch (IOException | RuntimeException e) {
-      System.err.println("[apksim] could not save component states: " + e);
-    }
+    if (java.util.Objects.equals(before, now) && !unsaved) return;
+    save();
   }
 
   /** The slot is given up: what becomes of the package manager after this is not the slot's. */

@@ -1,6 +1,6 @@
 # Component enabled states survive closing the app
 
-- PR: #PRNUM, on thuongtin/apksim
+- PR: #191, on thuongtin/apksim
 - Why: what an app set with `setComponentEnabledSetting` was kept in memory only, so each launch began with the
   manifest's states. A device keeps the state with the install. An app that disables one of its components to mark the
   install, and reads "my data says disabled, the system says default" as data restored on another phone, found that at
@@ -14,7 +14,8 @@
   - A state set back to the default is forgotten, and the file goes with the last one. A component the installed version
     no longer declares has no state. A damaged file is ignored and the app opens. `--fresh` clears the states.
   - An ART slot without a state is written in the older format, so older builds still open it.
-- Limits: the default engine does not keep the application's own enabled state; secondary processes and other apps in the manager's shared
+- Limits: a launch still starts the activity the manifest chooses, not a launcher alias the app enabled; the default
+  engine does not keep the application's own enabled state; secondary processes and other apps in the manager's shared
   JVM save none; ART without a named slot keeps none.
 - Touches:
   - Upstream files changed:

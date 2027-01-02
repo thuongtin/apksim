@@ -91,8 +91,10 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     if (isOwn(component.getPackageName()) && !declared(component)) {
       throw new IllegalArgumentException("Component class " + component.getClassName() + " does not exist in " + component.getPackageName());
     }
-    super.setComponentEnabledSetting(component, state, flags);
-    dev.apksim.ComponentStates.changed(component, state);  // a device keeps it with the install
+    synchronized (dev.apksim.ComponentStates.class) {  // two threads' calls reach the file in the order they reach the map
+      super.setComponentEnabledSetting(component, state, flags);
+      dev.apksim.ComponentStates.changed(component, state);  // a device keeps it with the install
+    }
   }
 
   /** Each through the one above: Robolectric wrote its map itself, past the check and the slot. All or none, as the system. */
@@ -106,7 +108,7 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
       }
     }
     for (PackageManager.ComponentEnabledSetting each : settings) {
-      if (each.getComponentName() == null) super.setComponentEnabledSettings(java.util.List.of(each));  // the application's own
+      if (each.getComponentName() == null) super.setComponentEnabledSettings(java.util.List.of(each));  // Robolectric's to answer, as before
       else setComponentEnabledSetting(each.getComponentName(), each.getEnabledState(), each.getEnabledFlags());
     }
   }
