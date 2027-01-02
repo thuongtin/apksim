@@ -12,7 +12,8 @@
   - The stand-in browser, documents app, storage provider and WebView are signed by `CN=apksim stand-in package`, never by the certificate of the
     package they stand in for.
   - `getPackageArchiveInfo` of a signed file (v1, v2 or v3) names its signer, with its public keys and scheme version, and is
-    null for one whose content was changed, an installed package's own APK as well.
+    null for one whose content was changed, an installed package's own APK as well. Since the sync at b5c5db619 the
+    package it names is the file's own, as on a device: upstream reads the file even when a package is installed from it.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/health/ShadowSimPackageManager.java`: the signers

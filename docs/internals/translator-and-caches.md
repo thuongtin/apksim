@@ -531,7 +531,9 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   it hands out the JDK's `modifiers` Field (from `Class.getDeclaredFields0`, which does not filter) under ART's name
   and flags. What the app writes is so what `getModifiers()` answers on that object, as on ART, and the JDK then lets
   the instance field be set; a field cleared but not made accessible is written as ART allows it (its own access
-  only). No JVM option changes.
+  only). No JVM option changes. `getDeclaredFields`, and `getFields`, which goes there for this alone, also leave out `__robo_data__`, which Robolectric adds to the
+  framework's classes: the Car App Library writes a span out field by field and refused the Object it found there. Its methods and
+  its `ShadowedObject` interface are still listed, and `getDeclaredField` still finds the field by name.
   - **Static final fields.** ART 17 lets `setAccessible` alone suffice while the app targets 36 or lower, and refuses
     from 37 on whatever the flags say, reading the field's own flags (`Field.cc ThrowIAEIfFieldIsNotOverwritable`,
     `art_field-inl.h IsUnmodifiable`). The JDK always refuses, and answers a read or write of one whose FINAL was
@@ -560,6 +562,13 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     `ArtAccess.copy`) still sees HotSpot's real fields. Native `GetFieldID` has the matching map in `native/jnifields.h`
     (native.md). Checked by `FileDescriptorFieldTest` (with `fdfieldfixture.c`). Other ART-only `FileDescriptor` fields
     (`ownerId`, `releaseLock`, `NO_OWNER`) stay `NoSuchFieldException`.
+  - **ART engine:** `GuestMember` holds a separate `accessFlags` for each guest Field. A change to FINAL affects
+    that copy's check on a DEX field. The declaration still determines visibility, the storage slot and the ban on
+    static final writes from target 37. `Vm` reads and writes only the guest metadata. `InterpreterTest` runs
+    `fixture.FinalFields` at target 36 and checks the refusal at target 37. For serializers that walk a span's
+    class hierarchy, `SpanTypes` adds the private fields of ClickableSpan and URLSpan to declared lookups.
+    `TextTest` checks that they share their values with the constructors and getters. Other classes served by
+    the SDK member table still need explicit support for private fields.
   - **Checks:** `fixture.FinalFields` in the translator fixture, run for targets 36 and 37 (Expo's sequence, every
     primitive type, not accessible, refused, a class first initialized by the write), and `FinalFieldTest` in the test
     app (its `-Papksim.targetSdk=37` build too). Expo's own `setProtectedDeclaredField`, from the corpus's syncup, throws before and writes the field after.
@@ -649,6 +658,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   sooner than ART would. Cost (2026-12-26, cold headless
   launches, 3 alternating pairs on a busy Mac, load 14-26): median first frame 1347 -> 1173 ms (test app), 1662 -> 1699 ms
   (Telegram), 1121 -> 1151 ms (Facebook Lite, 6 pairs); footprint 30 s later 75 -> 75, 518 -> 518 and 149 -> 148 MB.
+- The ART engine routes guest iterator calls through `HostHooks` and `GuestListIterators`. A JDK list iterator
+  keeps the cursor and checks for concurrent edits. The guest adapter captures the size for `hasNext` and adjusts
+  it on its own adds and removals. Calls internal to JDK helpers still follow the JDK. `InterpreterTest` runs
+  the same list-iterators DEX as the translator check.
 - **Limit-bounded `ArrayList` and `Vector` iterators** (`dev.apksim.ArtListIterators`): Android's `ojluni` `ArrayList.Itr`
   and `Vector.Itr` capture `int limit = size` at iterator creation and test `cursor < limit` in `hasNext()`
   ("Android-changed" in libcore, preserved from Apache Harmony for app compatibility), whereas OpenJDK tests

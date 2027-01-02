@@ -186,7 +186,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
     it would be over the JVM's memory. `munmap` is passed on whatever the address, as native code's is (the memory may be native code's); a wrong one takes the JVM's away as a
     device's takes ART's. A `mincore` array too short is EFAULT (AOSP writes past its end). Pages are the host's. `OsMemoryTest`. Not done: `madvise` (hidden;
     nothing happens), executable mappings, and `SharedMemory` and `FileChannel.map`, which have their own.
-  - `libcore.io.Linux.getenv`, `setenv`, `unsetenv` and `environ` (`OsEnv`): an app-scoped environment initialized lazily from `System.getenv()` (HotSpot's startup snapshot, never walking the host's live `char **environ` that native host threads such as GTK in `webview_linux.c` may reallocate) with Android's `ANDROID_ROOT` (`/system`), `ANDROID_DATA` (`/data`) and `ANDROID_STORAGE` (`/storage`) defaults applied. All four had no shadow and answered null or did nothing. Mutations stay isolated from the host process environment (but for `TZ`, native.md) and reset between tests (`SimRunner.SimTestEnvironment.resetState`). Once `ElfLoader` loads `libelfloader`, `OsEnv.attachNative()` hands the snapshot to `native/bionic_common.c`'s mutex-protected table so Java (`Os.*`) and loaded ELF code (`getenv`, `setenv`, `unsetenv`, `putenv`, `clearenv`, `environ`) share one store. `OsEnvTest`, `envfixture.c`. App code's `System.getenv()` and `System.getenv(name)` read this store too (`MethodTranslator` sends them to `OsEnv`); apksim's own code, compiled by javac, keeps the process's. Not done: reflection on `System.getenv` and `ProcessBuilder.environment()` show the JVM's own.
+  - `libcore.io.Linux.getenv`, `setenv`, `unsetenv` and `environ` (`OsEnv`): an app-scoped environment initialized lazily from `System.getenv()` (HotSpot's startup snapshot, never walking the host's live `char **environ` that native host threads such as GTK in `webview_linux.c` may reallocate) with Android's `PATH` (bionic's `_PATH_DEFPATH`), `ANDROID_ROOT` (`/system`), `ANDROID_DATA` (`/data`) and `ANDROID_STORAGE` (`/storage`) applied. All four had no shadow and answered null or did nothing. Mutations stay isolated from the host process environment (but for `TZ`, native.md) and reset between tests (`SimRunner.SimTestEnvironment.resetState`). Once `ElfLoader` loads `libelfloader`, `OsEnv.attachNative()` hands the snapshot to `native/bionic_common.c`'s mutex-protected table so Java (`Os.*`) and loaded ELF code (`getenv`, `setenv`, `unsetenv`, `putenv`, `clearenv`, `environ`) share one store. `OsEnvTest`, `envfixture.c`. App code's `System.getenv()` and `System.getenv(name)` read this store too (`MethodTranslator` sends them to `OsEnv`), and a program the app starts with `Runtime.exec` or `ProcessBuilder.start` is one of apksim's own (`AppExec`, `AppPrograms`) in that environment, with none of the host's; apksim's own code, compiled by javac, keeps the process's. Not done: reflection on `System.getenv` and `ProcessBuilder.environment()` show the JVM's own.
   - `libcore.io.Linux.setxattr`, with `getxattr`, `listxattr` and `removexattr`: `user.` attributes, kept on the host's file through the JDK
     (macOS's and Linux's own, named alike), with the kernel's answers for flags, names and other namespaces (native.md, the same rules for native code). Before, nothing was kept, and
     `getxattr` and `listxattr` were null. Names under `user.apksim.` are apksim's (`markPushed`): not listed, ENODATA, and EPERM to set. EOPNOTSUPP where the host's file system has no attributes. Not done: external storage takes
@@ -315,7 +315,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   default subscription. `PermissionGuards` keeps the per-getter checks (READ_PHONE_STATE, READ_PHONE_NUMBERS or
   READ_BASIC_PHONE_STATE), never by flipping the shared flag.
 - `org.robolectric.android.controller.ActivityController` (apksim's copy of Robolectric 4.18.1's, ahead of it on the
-  class path), six changes. First, a configuration change that recreates an activity no longer calls `System.gc()`.
+  class path), eight changes. First, a configuration change that recreates an activity no longer calls `System.gc()`.
   Robolectric collects there after destroying the old activity (its activities share one base context, and
   it wants AppCompat's weak per-context caches flushed so tests do not depend on when a collection last ran): a full
   stop-the-world collection inside every rotation, appearance, locale or font-scale change, for each activity of the
@@ -368,7 +368,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   `windowFocusChanged` leaves the focus with a dialog the activity showed in onCreate or onResume, before its own window
   was added: that dialog is above the window (`Host.stackSubWindows`, `DialogFocusTest`). Eighth, `stop` and `configurationChange`
   call `performStop` with preserveWindow false for a taken surface. The framework then stops the window and
-  dispatches `surfaceDestroyed` before `onStop`. Other windows keep the old behaviour. At an upgrade: re-apply all eight (the comment at the top of the file lists them).
+  dispatches `surfaceDestroyed` before `onStop`. Other windows keep the old behaviour. Ninth, a headset's activity
+  that is made again is told to `XrScene` (`madeAgain`, xr.md): it is in the space of the one before. Tenth, an
+  activity that was started on another display is made again there (`stayOn`, glasses.md). At an upgrade,
+  re-apply all ten (the comment at the top of the file lists them).
   The four places where it ran the main looper until nothing was due call
   `ApksimLooper.idleStarting`, which stops after 100 ms in a running instance (a test run keeps Robolectric's idle).
 - `org.robolectric.shadows.ApksimLooper` (apksim's own, in that package for its package-private parts:
@@ -481,7 +484,8 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   now asks `MappedResources.table` first. A stored table (an APK's) is mapped where it lies in the APK
   (`ZipArchiveHandle.dataOffset`), as AppClasses maps DEX files; a deflated one is inflated once into a file named
   by the entry's CRC and length and mapped from there: the framework's in `STATE/cache/framework/` (a standby has no
-  APK), another APK's in its cache entry (`arsc/`, swept with it). The buffer is read-only and direct, so the copy
+  APK), another APK's in its cache entry (`arsc/`, swept with it). A packaged Mac release stores the framework's table too
+  (`scripts/store-jars.py`), so it is mapped where it lies in the jar and no file is written. The buffer is read-only and direct, so the copy
   of `ResourceString.decodeString`, the only reader that asked a buffer for its array, copies a string's bytes out
   first when there is none. Anything that fails answers null and the table is read as before; a beamed instance may
   read `cache/framework` (the launcher's profile) and never writes it, so it maps the table once any other launch

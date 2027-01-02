@@ -7,6 +7,10 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 - `DeviceProbe` (`--env DEVICE_PROBE=true`, or `--jvm -Ddev.apksim.testapp.device_probe=true`; only then) logs what the app reads of its device in attachBaseContext, onCreate and
   its first activity, for `scripts/check-device-identity.py`: Build, SystemProperties, native code (`libloaderfixture.so`), the runtime,
   /proc and /sys, memory, display, battery, Settings, GL, features, telephony, WebView's user agent, processors, memory and platform, and `System.getProperty`. With `DEVICE_PROBE_SERVER=http://HOST:PORT/` in the environment too, the User-Agent which that server says it got. `RuntimeNamesTest` has the last in test runs.
+- `apksim://edittext?resume=rebind|change|move` selects the middle of abcd in an editor with
+  a stable ID. On subsequent resumes it rebinds the same string, replaces it with wxyz or
+  explicitly moves the caret to zero. `mcp-check.py` types a character after checkpoint and
+  restore to check which range is replaced.
 - `apksim://edittext?strip=N` reports an N-pixel scroll viewport above a focused field that still reports
   its full bounds. `mcp-check.py` checks reads, waits and clear at zero, four and five pixels. With
   `?move=clear|letter|line` a text watcher advances to a second editor on clear, the first character or
@@ -81,6 +85,9 @@ frame callback that posts itself again for as long as it lives, as performance S
   on the app's own path: `Replaced` and `Kept` are in the test APK too, `Added`, `Helper` and `ByName` only in the
   plugin. `DexContainer.kt` writes a DEX 041 container of two classes, as no build tool does by default. Building `:app:assembleDebugAndroidTest` builds both; neither is
   installed.
+  Its `car` module (`dev.apksim.car`) is a Car App Library app with no launcher activity (car-apps.md); CI uses its R8 build, `./gradlew :car:assembleMinified`.
+  Its `xr` module (`dev.apksim.xrfixture`) is an app for a headset, with SceneCore and with Compose for XR (xr.md); CI uses its R8 build, `./gradlew :xr:assembleMinified`.
+  Its `glasses` module (`dev.apksim.glassesfixture`) is a phone app with a screen on AI glasses, of Jetpack Projected and Jetpack Compose Glimmer (glasses.md); CI uses its R8 build, `./gradlew :glasses:assembleMinified`.
   Its `webrtc` module (`dev.apksim.webrtc`, stream-webrtc-android) is an app of its own because the test app must stay
   without org.webrtc (media.md "Video"): one peer connection sends another H.264 (`ClipEncoder`, a Java encoder that
   hands out the frames of `pattern.h264`, as libwebrtc has no software H.264), or `webrtc://whep?url=URL` plays a WHEP
@@ -183,6 +190,7 @@ sets FLAG_SECURE, for `scripts/check-thumb.py`.
 - `testapks/sound-fixture`: a button for each way to play a sound with MediaPlayer (by format, a loop, seek, speed and next
   player), each format's tone of its own pitch; the `do` extra of an intent does the same. `make-sounds.sh` makes the
   tones with FFmpeg, `build.sh` the APK; both are committed. `scripts/sound-check.py`.
+- `testapks/mic-fixture`: records three seconds, or a memo with MediaRecorder, and shows the pitch and peak of each. `scripts/mic-check.py`.
 - `testapks/library-fixture`: an app that brings its own `com.google.common.base.Joiner`, with a `(String, int)`
   constructor the runtime's Guava lacks (the shape R8 left in a Media3 player), and its own small
   `org.bouncycastle.jce.provider.BouncyCastleProvider`, which it puts in the place of the platform's; also a class in
@@ -195,6 +203,10 @@ sets FLAG_SECURE, for `scripts/check-thumb.py`.
 - `testapks/reader-fixture`: a scrolled column of what a screen reader stops on and what it reads with something else: a
   clickable card with focusable rows in it, a focusable row of texts, a text whose two links are nodes of its own, a
   control with no name. Built by its `build.sh`, the APK committed. `scripts/screenreader-check.py` (control-commands.md, `screenreader`).
+- `testapks/legacy-camera-fixture`: both engines' `android.hardware.Camera` check. Its `build.sh` rebuilds the
+  committed APK with the Android SDK. Run headless with `--camera fake --camera-sizes 160x120,64x48
+  --permissions grant`. It checks the preview callbacks and a SurfaceTexture, focus and capture,
+  then restarts preview and opens the front camera. See media.md "Camera".
 - `testapks/split-fixture`: an app delivered as splits, `split-fixture.apks` in bundletool's layout (base-master plus
   config.de, config.xhdpi, config.arm64_v8a, config.x86_64 and a code-only `feature` split): its German greeting, its
   xhdpi value, its native library and its `Feature` class are each only in a split, so the base alone throws before
@@ -321,6 +333,10 @@ API 30, API 36 and apksim, with the full-suite comparison). On API 33+ a target-
 which takes the focus from later tests of an emulator run: close it (Back) while the run goes. `scripts/target-gate-check.sh
 DEFAULT.apk T28.apk` checks the notification gate of a running instance (`Notifications.allowed()`); CI's `options` leg runs
 Target28Test, BleTest, BluetoothTest and InstallPermissionsTest on the target-28 pair.
+
+Dexmaker's inline mock maker cannot share a test APK with MockK and mockito-android (files of the same names). `./gradlew
+-Papksim.mocks=dexmaker :app:assembleDebugAndroidTest` builds one with `src/androidTestDexmaker` alone (`DexmakerInlineTest`) into
+`app/build-dexmaker/`; run it with the usual `app-debug.apk`. No script or CI leg builds it.
 
 ## Visual and motion checks
 

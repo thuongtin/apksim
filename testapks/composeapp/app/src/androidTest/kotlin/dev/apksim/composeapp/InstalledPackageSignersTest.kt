@@ -232,7 +232,7 @@ class InstalledPackageSignersTest {
       java.io.File(context.applicationInfo.sourceDir).copyTo(copy, overwrite = true)
       shadow.javaClass.getMethod("installPackage", PackageInfo::class.java).invoke(shadow, info)
       val archive = pm.getPackageArchiveInfo(copy.path, modern or legacy)!!
-      assertEquals(info.packageName, archive.packageName)
+      assertEquals(context.packageName, archive.packageName)  // the file's own, as on a device, not the record's
       assertArrayEquals(own, archive.signingInfo!!.apkContentsSigners.single().toByteArray())
       assertArrayEquals(own, archive.signatures!!.single().toByteArray())
       assertArrayEquals(own, pm.getPackageInfo(info.packageName, modern).signingInfo!!.apkContentsSigners.single().toByteArray())

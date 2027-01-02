@@ -32,7 +32,7 @@ import org.robolectric.annotation.RealObject;
  * On a device every lookup by the app's code then comes to that loader. Here {@link #beyond} asks it for the classes the
  * APKs and the added files lack, and {@link #define} puts what it takes from a DEX file beside the app's own classes.
  */
-final class AppLoader {
+public final class AppLoader {
   private static final ClassLoader SYSTEM = ClassLoader.getSystemClassLoader();
 
   /** The app's, once its Context or one of its classes has been asked for it. One for the process, all tests of a run. */
@@ -220,6 +220,11 @@ final class AppLoader {
     } catch (IllegalAccessException e) {
       throw new IllegalStateException(e);
     }
+  }
+
+  /** Is another object once the app has put a file on its path, or taken one off: for what is kept of a class that could not be found. */
+  public static Object path() {
+    return added();
   }
 
   private synchronized Added sort(Object[] now) throws IllegalAccessException {

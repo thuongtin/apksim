@@ -121,6 +121,14 @@ final class GuestStack {
     else if (thrown instanceof Throwable t && !(t instanceof Vm.Thrown)) noted.computeIfAbsent(t, k -> now());
   }
 
+  /** Whether guest code was running where it was noted. */
+  boolean inApp(Throwable noted) {
+    DexMethod[] interpreted = this.noted.get(noted);
+    if (interpreted != null && interpreted.length != 0) return true;
+    for (StackTraceElement e : noted.getStackTrace()) if (compiled(e.getClassName()) != null) return true;
+    return false;
+  }
+
   void forget(Object thrown) {
     if (thrown instanceof Obj o) keep(o, NONE);
     else noted.put((Throwable) thrown, NONE);
@@ -131,27 +139,36 @@ final class GuestStack {
   }
   private static String binary(String type) { type = GuestDex.original(type); return type.substring(1, type.length() - 1).replace('/', '.'); }
 
+  /** One frame of a trace, and its method where that is the app's or the kit's. */
+  record Frame(StackTraceElement element, DexMethod method) {
+    Frame(DexMethod m) { this(GuestStack.element(m), m); }
+  }
+
   private StackTraceElement[] merge(StackTraceElement[] host, DexMethod[] interpreted) {
-    List<StackTraceElement> out = new ArrayList<>();
+    return frames(host, interpreted).stream().map(Frame::element).toArray(StackTraceElement[]::new);
+  }
+
+  private List<Frame> frames(StackTraceElement[] host, DexMethod[] interpreted) {
+    List<Frame> out = new ArrayList<>();
     int next = interpreted.length;
     for (StackTraceElement e : host) {
       if (e.getClassName().equals(INTERPRETER)) {
-        if (e.getMethodName().equals("interpret") && next > 0) out.add(element(interpreted[--next]));
+        if (e.getMethodName().equals("interpret") && next > 0) out.add(new Frame(interpreted[--next]));
         continue;
       }
       if (e.getClassName().startsWith("jdk.internal.reflect.")) continue;
       if (e.getClassName().equals(HOST_CODE)) { // the engine's own use of reflection, which called what is above
-        while (!out.isEmpty() && REFLECTION.contains(out.get(out.size() - 1).getClassName())) out.remove(out.size() - 1);
+        while (!out.isEmpty() && REFLECTION.contains(out.get(out.size() - 1).element.getClassName())) out.remove(out.size() - 1);
         continue;
       }
       Compiled m = compiled(e.getClassName());
       if (m != null) {
-        for (int at = e.getLineNumber(); at > 0 && at <= m.inlined.length; at = m.from[at - 1]) out.add(element(m.inlined[at - 1]));
-        if (m.method != null) out.add(element(m.method));
+        for (int at = e.getLineNumber(); at > 0 && at <= m.inlined.length; at = m.from[at - 1]) out.add(new Frame(m.inlined[at - 1]));
+        if (m.method != null) out.add(new Frame(m.method));
       }
-      else if (!e.getClassName().startsWith("dev.apksim.") && !e.getClassName().startsWith("java.lang.invoke.")) out.add(e);
+      else if (!e.getClassName().startsWith("dev.apksim.") && !e.getClassName().startsWith("java.lang.invoke.")) out.add(new Frame(e, null));
     }
-    return out.toArray(StackTraceElement[]::new);
+    return out;
   }
 
   /**
@@ -217,6 +234,16 @@ final class GuestStack {
       out.removeIf(Objects::isNull);
     }
     return out.toArray(StackTraceElement[]::new);
+  }
+
+  /** What a StackWalker shows: the calling thread's frames from the one that asked. */
+  List<Frame> walk() { return frames(new Throwable().getStackTrace(), now()); }
+
+  /** What a test ended with: as the app sees it, or with the engine's frames where the failure is its own. */
+  void report(Vm vm, Vm.Thrown t, PrintWriter out) {
+    Throwable end = vm.uncaught(t);
+    if (end == t) print(vm, t.value, out);
+    else end.printStackTrace(out);
   }
 
   /** Throwable.printStackTrace(). */

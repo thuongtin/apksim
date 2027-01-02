@@ -423,6 +423,35 @@ final class AppPrograms {
     return 0;
   }
 
+  /** The variables named, or all of them; status 1 where one named is not set. */
+  static int printenv(AppExec.Shell sh, List<String> args) throws IOException {
+    Map<String, String> env = sh.environment();
+    if (args.isEmpty()) {
+      for (Map.Entry<String, String> e : env.entrySet()) sh.print(e.getKey() + "=" + e.getValue() + "\n");
+      return 0;
+    }
+    int status = 0;
+    for (String name : args) {
+      String value = env.get(name);
+      if (value == null) status = 1;
+      else sh.print(value + "\n");
+    }
+    return status;
+  }
+
+  /** The command it is given, at the priority every program here has; without one, that niceness. */
+  static int nice(AppExec.Shell sh, List<String> args) throws Exception {
+    Options o;
+    try {
+      o = Options.of(args, "", "n", true);
+    } catch (Usage u) {
+      return usage(sh, "nice", u, 125);
+    }
+    if (!o.operands.isEmpty()) return sh.spawn(sh.environment(), o.operands);
+    sh.print("0\n");
+    return 0;
+  }
+
   // ---------------------------------------------------------------- grep
 
   private static final class Grep {
