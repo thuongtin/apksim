@@ -155,7 +155,25 @@ object DeviceProbe {
       put("java.io.tmpdir", System.getProperty("java.io.tmpdir"))
       put("tempFile", File.createTempFile("probe", null).also { it.delete() }.absolutePath)
       put("cwd", File("").absolutePath)
-      for (name in ENGINE) put("property.$name", System.getProperty("robolectric.$name"))
+      for (name in ENGINE) {
+        val key = "robolectric.$name"
+        put("property.$name", System.getProperty(key))
+        // The other ways to one. Each is "<null>" where the property is not there.
+        put("property.$name.boolean", if (java.lang.Boolean.getBoolean(key)) "true" else null)
+        put("property.$name.integer", (Integer.getInteger(key) ?: Integer.getInteger(key, null as Int?))?.toString())
+        put("property.$name.integerOr", Integer.getInteger(key, -1).takeIf { it != -1 }?.toString())
+        put("property.$name.long", (java.lang.Long.getLong(key) ?: java.lang.Long.getLong(key, null as Long?))?.toString())
+        put("property.$name.longOr", java.lang.Long.getLong(key, -1L).takeIf { it != -1L }?.toString())
+      }
+      // What setting or clearing one says was there: nothing. Then these are the app's, and gone again.
+      for (key in listOf("robolectric.apksim.probe", "jdk.debug")) {
+        put("property.$key.set", System.setProperty(key, "1"))
+        System.clearProperty(key)
+      }
+      // The same of two of the engine's own, which are gone afterwards: ART has neither, so none may be left there.
+      put("property.offline.set", System.setProperty("robolectric.offline", "true"))
+      System.clearProperty("robolectric.offline")
+      put("property.enabledSdks.cleared", System.clearProperty("robolectric.enabledSdks"))
     }
   }
 
