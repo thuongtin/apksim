@@ -138,6 +138,16 @@ final class Contexts {
     return method.startsWith("<init>") ? Platform.MISSING : wrapped(vm, method, self, a);
   }
 
+  private static final String DEVICE_PROTECTED = "@deviceProtected";
+
+  /** Whether a context, or the context it wraps, is one of the device protected storage area. */
+  static boolean deviceProtected(Obj context) {
+    for (Obj at = context; at != null; at = at.data instanceof Obj base ? base : at.data instanceof Screen screen ? screen.base : null) {
+      if (at.fields != null && at.fields.containsKey(DEVICE_PROTECTED)) return true;
+    }
+    return false;
+  }
+
   static Object call(Vm vm, String owner, String method, Obj self, Object[] a) {
     if (self == null) return Platform.MISSING;
     if (owner.equals(THEMED) || owner.equals(WRAPPER)) return wrapper(vm, method, self, a);
@@ -204,6 +214,7 @@ final class Contexts {
       case "getResources()" + RES -> { return resources(vm, self); }
       case "createConfigurationContext(" + Configs.CONFIG + ")" + TYPE -> {
         Obj made = vm.allocate(TYPE);
+        if (deviceProtected(self)) Beans.set(made, DEVICE_PROTECTED, 1);
         configure(vm, made, self, (Obj) java.util.Objects.requireNonNull(a[0]));
         if (method.startsWith("createWindowContext(")) Beans.set(made, "@windowType", a[a.length - 2]);
         Themes.set(made, vm.framework.manifest == null || vm.framework.manifest.appInfo() == null ? 0 : vm.framework.manifest.appInfo().theme());
@@ -217,8 +228,10 @@ final class Contexts {
       case "createDeviceProtectedStorageContext()" + TYPE, "createAttributionContext(" + S + ")" + TYPE, "createDeviceContext(I)" + TYPE,
            "createWindowContext(Landroid/view/Display;ILandroid/os/Bundle;)" + TYPE,
            "createDisplayContext(Landroid/view/Display;)" + TYPE, "createWindowContext(ILandroid/os/Bundle;)" + TYPE -> {
-        // One user, one display and one storage area: the same files and resources behind another object.
+        // One user and one display: the same resources behind another object, and the same files but for the device
+        // protected storage area, which is a folder of its own.
         Obj made = vm.allocate(TYPE);
+        if (name.equals("createDeviceProtectedStorageContext") || deviceProtected(self)) Beans.set(made, DEVICE_PROTECTED, 1);
         if (method.startsWith("createWindowContext(")) Beans.set(made, "@windowType", a[a.length - 2]);
         Themes.set(made, vm.framework.manifest == null || vm.framework.manifest.appInfo() == null ? 0 : vm.framework.manifest.appInfo().theme());
         return made;

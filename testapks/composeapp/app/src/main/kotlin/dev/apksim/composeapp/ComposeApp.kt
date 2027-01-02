@@ -82,6 +82,7 @@ open class ComposeApp : Application() {
   @SuppressLint("HardwareIds", "MissingPermission")
   override fun onCreate() {
     super.onCreate()
+    if (getProcessName() == packageName) System.getenv("STORAGE_AREAS")?.let { StorageAreasReceiver.send(this, it) }
     if (DeviceProbe.asked()) {
       DeviceProbe.bluetooth(this)  // before anything else here asks for Bluetooth
       DeviceProbe.log("create", this)

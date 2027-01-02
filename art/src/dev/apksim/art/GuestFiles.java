@@ -21,21 +21,42 @@ final class GuestFiles {
   private static final int MAX_ENTRIES = 100_000, MAX_PATH = 4096;
   private static final byte[] EMPTY = new byte[0];
   private final Vm vm;
-  private final String data, files, external;
+  private final String data, protectedData, files, external;
   private final TreeMap<String, Node> tree = new TreeMap<>();
   // Count unlinked files still held by streams against the same quota. No strong reference to abandoned handles.
   private final Map<Node, Boolean> unlinked = new WeakHashMap<>();
   private int serial;
   private long nextId;
 
+  /** The app's data folder in one storage area, credential protected (the default) or device protected. */
+  static String dataDir(String pkg, boolean deviceProtected) {
+    return (deviceProtected ? "/data/user_de/0/" : "/data/user/0/") + pkg;
+  }
+
+  /**
+   * Where a data slot's image has the device protected folder: inside the other one, as builds from before the two areas
+   * refuse an image with a path outside it. Opened by one of those, it is a folder there and is kept.
+   */
+  private static final String SAVED_PROTECTED = "/.user_de";
+
+  private String saved(String path) {
+    return path.equals(protectedData) || path.startsWith(protectedData + "/") ? data + SAVED_PROTECTED + path.substring(protectedData.length()) : path;
+  }
+
+  private String restored(String path) {
+    String at = data + SAVED_PROTECTED;
+    return path.equals(at) || path.startsWith(at + "/") ? protectedData + path.substring(at.length()) : path;
+  }
+
   GuestFiles(Vm vm, String pkg) {
     this.vm = vm;
-    data = "/data/user/0/" + pkg;
+    data = dataDir(pkg, false);
+    protectedData = dataDir(pkg, true);
     files = data + "/files";
     external = EXTERNAL + "/Android/data/" + pkg;
     for (String device : new String[]{"null", "zero", "random", "urandom"}) tree.put("/dev/" + device, new Node(false));
     // The system's folders are there too. What is in them is not listed.
-    for (String root : new String[]{data, external, "/system", "/dev", "/proc", "/sys"}) {
+    for (String root : new String[]{data, protectedData, external, "/system", "/dev", "/proc", "/sys"}) {
       for (String p = root; p != null; p = parent(p)) tree.put(p, new Node(true));
     }
   }
@@ -157,7 +178,7 @@ final class GuestFiles {
   synchronized boolean present(String path) { return node(path) != null; }
 
   private boolean writable(String path) {
-    return path.startsWith(data + "/") || path.startsWith(EXTERNAL + "/");
+    return path.startsWith(data + "/") || path.startsWith(protectedData + "/") || path.startsWith(EXTERNAL + "/");
   }
 
   static final class Node {
@@ -376,7 +397,7 @@ final class GuestFiles {
   /** Who keeps PATH, when that is the app's default process and this is another of its processes. Else null. */
   private ProcessFiles away(String path) {
     if (vm.processes == null || !vm.processes.isOther()) return null;
-    return writable(path) || path.equals(data) || path.equals(EXTERNAL) ? vm.processes.files : null;
+    return writable(path) || path.equals(data) || path.equals(protectedData) || path.equals(EXTERNAL) ? vm.processes.files : null;
   }
 
   private boolean has(String path) { return away(path) == null ? tree.containsKey(path) : node(path) != null; }
@@ -463,10 +484,16 @@ final class GuestFiles {
   synchronized void save(DataOutput out) throws IOException {
     byte[] buffer = new byte[64 * 1024];
     long total = 0;
+    var image = new TreeMap<String, Node>();
     for (var entry : tree.entrySet()) {
       String path = entry.getKey();
+      // The device protected folder itself even when empty: it says the image has the two areas apart (restore).
+      if (writable(path) || path.equals(protectedData)) image.put(saved(path), entry.getValue());
+    }
+    for (var entry : image.entrySet()) {
+      String path = entry.getKey();
       Node n = entry.getValue();
-      if (!writable(path) || n.fixed || n.target != null || n.fifo) continue;
+      if (n.fixed || n.target != null || n.fifo) continue;
       if (n.host != null) Database.recoverForSave(n.host);
       long length = n.folder() ? -1 : n.host == null ? n.size : n.spill.size();
       if (length > LIMIT || (total += Math.max(0, length)) > LIMIT) throw new IOException("ART data slot exceeds guest quota");
@@ -483,6 +510,40 @@ final class GuestFiles {
       }
     }
     out.writeUTF("");
+  }
+
+  /**
+   * An image from a build that had one folder for both storage areas: what the app put in its device protected storage
+   * is among the rest, with nothing to tell it by, so the device protected folder starts as a copy, caches left out.
+   */
+  private void shareWithProtected() throws IOException {
+    var copies = new java.util.LinkedHashMap<String, Node>();
+    long room = LIMIT - used(null);
+    byte[] buffer = new byte[64 * 1024];
+    for (var entry : tree.subMap(data + "/", data + "0").entrySet()) {  // '0' follows '/'
+      String under = entry.getKey().substring(data.length());
+      Node from = entry.getValue();
+      if (under.matches("/(cache|code_cache)/.*") || from.fixed || from.target != null || from.fifo || from.host != null) continue;
+      if (!from.folder() && (room -= from.size) < 0 || tree.size() + copies.size() >= MAX_ENTRIES) return;
+      Node n = new Node(from.folder());
+      n.mode = from.mode;
+      n.id = ++nextId;
+      n.created = from.created;
+      n.modified = from.modified;
+      if (!n.folder()) {
+        int size = (int) from.size;
+        n.grow(size);
+        for (int at = 0; at < size;) {
+          int count = Math.min(buffer.length, size - at);
+          from.read(at, buffer, 0, count);
+          n.write(at, buffer, 0, count);
+          at += count;
+        }
+        n.size = size;
+      }
+      copies.put(protectedData + under, n);
+    }
+    tree.putAll(copies);
   }
 
   /** Passive snapshot of app-writable storage into a flight-recorder checkpoint data.zip (SlotPack layout). */
@@ -515,15 +576,20 @@ final class GuestFiles {
     byte[] buffer = new byte[64 * 1024];
     long total = 0;
     String previous = "";
+    boolean separate = false;
     for (;;) {
       String path = in.readUTF();
-      if (path.isEmpty()) return;
+      if (path.isEmpty()) {
+        if (!separate && !previous.isEmpty()) shareWithProtected();
+        return;
+      }
       // A TreeMap emits each directory before its children. The initial shared-storage
       // directories already exist, so restoring their metadata replaces these empty nodes.
       if (path.length() > MAX_PATH || path.indexOf(0) >= 0 || !path.equals(canonical(path)) || path.contains("//")
-          || path.endsWith("/") || !writable(path) || path.compareTo(previous) <= 0 || !isDir(parent(path))
+          || path.endsWith("/") || !writable(path) || path.compareTo(previous) <= 0 || !isDir(parent(restored(path)))
           || tree.size() >= MAX_ENTRIES) throw new IOException("invalid path or entry count in ART data slot");
       previous = path;
+      separate |= restored(path).equals(protectedData);
       int mode = in.readInt();
       long created = in.readLong(), modified = in.readLong();
       int size = in.readInt();
@@ -534,7 +600,7 @@ final class GuestFiles {
       n.id = ++nextId;
       n.created = created;
       n.modified = modified;
-      tree.put(path, n);
+      tree.put(restored(path), n);
       if (n.folder()) continue;
       n.grow(size);
       for (int at = 0; at < size;) {
@@ -595,7 +661,21 @@ final class GuestFiles {
     return copy;
   }
 
-  synchronized String[] databases() {
+  /** Context.moveDatabaseFrom: a database and its journals go to the other area; true when there was none. */
+  synchronized boolean moveDatabase(boolean from, boolean to, String name) {
+    String source = pathOf(context("getDatabasePath(Ljava/lang/String;)Ljava/io/File;", new Object[]{name}, from));
+    String target = pathOf(context("getDatabasePath(Ljava/lang/String;)Ljava/io/File;", new Object[]{name}, to));
+    if (source.equals(target)) return true;
+    boolean moved = true;
+    for (String end : new String[]{"", "-journal", "-wal", "-shm"}) {
+      if (present(source + end)) moved &= move(source + end, target + end);
+      else remove(target + end);
+    }
+    return moved;
+  }
+
+  synchronized String[] databases(boolean deviceProtected) {
+    String data = deviceProtected ? protectedData : this.data;
     String[] names = list(data + "/databases");
     return names == null ? new String[0] : Arrays.stream(names)
         .filter(name -> !name.endsWith("-journal") && !name.endsWith("-shm") && !name.endsWith("-wal")).toArray(String[]::new);
@@ -1107,7 +1187,7 @@ final class GuestFiles {
   }
 
   private Info describe(String path, Node n) {
-    boolean own = path == null || writable(path) || path.equals(data)
+    boolean own = path == null || writable(path) || path.equals(data) || path.equals(protectedData)
         || path.equals("/proc/self") || path.startsWith("/proc/self/")
         || path.equals("/proc/" + Processes.pid()) || path.startsWith("/proc/" + Processes.pid() + "/");
     boolean shared = path != null && (path.equals(EXTERNAL) || path.startsWith(EXTERNAL + "/"));
@@ -1122,7 +1202,7 @@ final class GuestFiles {
     if (r.errno != 0 || r.node == null) return false;
     String key = r.path;
     Node n = r.node;
-    if (!writable(key) && !key.equals(data)) return false;
+    if (!writable(key) && !key.equals(data) && !key.equals(protectedData)) return false;
     ProcessFiles there = away(key);
     if (there != null) return there.mode(key, mode);
     n.mode = mode & 07777;
@@ -1184,7 +1264,7 @@ final class GuestFiles {
     };
   }
 
-  synchronized Object context(String key, Object[] args) {
+  synchronized Object context(String key, Object[] args, boolean deviceProtected) {
     if (key.startsWith("getExternal") || key.startsWith("getObb")) {
       String shared = key.contains("Media") ? external.replace("/Android/data/", "/Android/media/") : key.contains("Obb") ? external.replace("/Android/data/", "/Android/obb/") : null;
       String subdir = shared != null ? null : key.contains("Cache") ? "cache" : args[0] == null ? "files" : "files/" + simple(args[0]);
@@ -1194,6 +1274,7 @@ final class GuestFiles {
       vm.registerArray(dirs, "[" + FILE);
       return dirs;
     }
+    String data = deviceProtected ? protectedData : this.data, files = data + "/files";
     switch (key) {
       case "getDataDir()Ljava/io/File;": return directory(data);
       case "getDatabasePath(Ljava/lang/String;)Ljava/io/File;":

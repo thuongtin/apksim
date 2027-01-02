@@ -755,10 +755,10 @@ final class Database implements AutoCloseable {
   }
 
   /** Context.openOrCreateDatabase, deleteDatabase and databaseList. */
-  static Object context(Vm vm, String method, Object[] a) {
+  static Object context(Vm vm, String method, Object[] a, boolean deviceProtected) {
     Database all = vm.framework.database;
-    if (method.startsWith("databaseList(")) return vm.storage.databases();
-    String path = path(vm, vm.storage.context("getDatabasePath(" + S + ")" + FILE, new Object[]{a[0]}));
+    if (method.startsWith("databaseList(")) return vm.storage.databases(deviceProtected);
+    String path = path(vm, vm.storage.context("getDatabasePath(" + S + ")" + FILE, new Object[]{a[0]}, deviceProtected));
     if (method.startsWith("deleteDatabase(")) return bit(delete(vm, path));
     int mode = (int) a[1], flags = CREATE | ((mode & 8) != 0 ? WAL : 0) | ((mode & 16) != 0 ? NO_COLLATORS : 0);
     try { return all.open(vm, path, flags, (Obj) a[2], a.length > 3 ? (Obj) a[3] : null); }
@@ -800,7 +800,7 @@ final class Database implements AutoCloseable {
       Obj db = null;
       try {
         String path = helper.name == null ? ":memory:" : path(vm, helper.context == null || helper.name.startsWith("/")
-            ? vm.storage.context("getDatabasePath(" + S + ")" + FILE, new Object[]{helper.name})
+            ? vm.storage.context("getDatabasePath(" + S + ")" + FILE, new Object[]{helper.name}, false)
             : vm.call(helper.context, "getDatabasePath", "(" + S + ")" + FILE, helper.name));
         db = open(vm, path, helper.options);
         String one = "(" + DB + ")V", versions = "(" + DB + "II)V";

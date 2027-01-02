@@ -779,6 +779,9 @@
         <!-- AccountManager by broadcast, in this process and in another (scripts/account-persist-check.py). -->
         <receiver android:name=".AccountsReceiver" android:exported="false" />
         <receiver android:name=".OtherAccountsReceiver" android:process=":other" android:exported="false" />
+        <!-- The two storage areas, in this process and in another (scripts/storage-areas-check.py). -->
+        <receiver android:name=".StorageAreasReceiver" android:exported="false" />
+        <receiver android:name=".OtherStorageAreasReceiver" android:process=":other" android:exported="false" />
         <service android:name=".UploadService" android:exported="false" />
         <service android:name=".NullBindingService" android:exported="false" />
         <service android:name=".StartedService" android:exported="false" />

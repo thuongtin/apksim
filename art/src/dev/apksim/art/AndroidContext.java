@@ -230,12 +230,13 @@ final class AndroidContext {
   String packageName() { return pkg; }
   String sourceDir() { return "/data/app/" + pkg + "/base.apk"; }
 
-  private Obj preferences(String name) {
-    return preferences.computeIfAbsent(name, key -> {
+  /** By the file's path: the same name in the two storage areas is two files. */
+  private Obj preferences(boolean deviceProtected, String name) {
+    return preferences.computeIfAbsent(PreferenceFiles.path(pkg, name, deviceProtected), path -> {
       Obj prefs = vm.allocate(PREFERENCES);
       PreferenceFile file = new PreferenceFile();
       if (preferenceFiles) {
-        file.path = PreferenceFiles.path(pkg, key);
+        file.path = path;
         PreferenceFiles.load(vm.storage, file.path, file.values);
       }
       prefs.data = file;
@@ -243,12 +244,27 @@ final class AndroidContext {
     });
   }
 
+  /** Context.moveSharedPreferencesFrom: one area's preferences become the other's; true when there were none. */
+  private int movePreferences(boolean from, boolean to, String name) {
+    if (from == to) return 1;
+    String source = PreferenceFiles.path(pkg, name, from), target = PreferenceFiles.path(pkg, name, to);
+    Obj held = preferences.remove(source);
+    if (!preferenceFiles) {  // they are in memory only
+      if (held != null) preferences.put(target, held);
+      return 1;
+    }
+    preferences.remove(target);
+    if (!vm.storage.present(source)) return 1;
+    vm.storage.directory(target.substring(0, target.lastIndexOf('/')));
+    return vm.storage.move(source, target) ? 1 : 0;
+  }
+
   /** Materialize in-memory preferences only when the guest actually restarts. */
   synchronized void savePreferences() throws java.io.IOException {
     synchronized (preferences) {
       for (var entry : preferences.entrySet()) {
         PreferenceFile file = (PreferenceFile) entry.getValue().data;
-        if (file.path == null && !PreferenceFiles.save(vm.storage, PreferenceFiles.path(pkg, entry.getKey()), file.values))
+        if (file.path == null && !PreferenceFiles.save(vm.storage, entry.getKey(), file.values))
           throw new java.io.IOException("could not save guest preferences for restart");
       }
     }
@@ -366,8 +382,8 @@ final class AndroidContext {
     if (owner.equals(EDITOR) && (method.equals("commit()Z") || method.equals("apply()V"))) return commit((Edit) self.data);
     if (owner.equals(PREFERENCES) || owner.equals(EDITOR)) return preference(self, method, a);
     if (self != null && vm.isInstance(self, "Landroid/content/Context;")) {
-      if (Database.contextMethod(method)) return Database.context(vm, method, a);
-      if (GuestFiles.contextMethod(method)) return vm.storage.context(method, a);
+      if (Database.contextMethod(method)) return Database.context(vm, method, a, Contexts.deviceProtected(self));
+      if (GuestFiles.contextMethod(method)) return vm.storage.context(method, a, Contexts.deviceProtected(self));
       switch (method) {
         case "getClassLoader()Ljava/lang/ClassLoader;" -> {
           return vm.loaders.app();
@@ -376,7 +392,14 @@ final class AndroidContext {
         case "getMainLooper()Landroid/os/Looper;" -> { return vm.framework.loopers.mainLooper(); }
         case "getAttributionSource()" + ATTRIBUTION -> { return instance(ATTRIBUTION); }
         case "getAttributionTag()Ljava/lang/String;" -> { return null; }
-        case "isRestricted()Z", "isDeviceProtectedStorage()Z" -> { return 0; }
+        case "isRestricted()Z" -> { return 0; }
+        case "isDeviceProtectedStorage()Z" -> { return Contexts.deviceProtected(self) ? 1 : 0; }
+        case "moveSharedPreferencesFrom(Landroid/content/Context;Ljava/lang/String;)Z" -> {
+          return movePreferences(Contexts.deviceProtected((Obj) a[0]), Contexts.deviceProtected(self), (String) a[1]);
+        }
+        case "moveDatabaseFrom(Landroid/content/Context;Ljava/lang/String;)Z" -> {
+          return vm.storage.moveDatabase(Contexts.deviceProtected((Obj) a[0]), Contexts.deviceProtected(self), (String) a[1]) ? 1 : 0;
+        }
         case "getWindowManager()" + Configs.WINDOW -> { return instance(Configs.WINDOW); }
         case "createPackageContext(Ljava/lang/String;I)Landroid/content/Context;" -> {
           if (!pkg.equals(a[0])) throw new Vm.Thrown(vm.allocate("Landroid/content/pm/PackageManager$NameNotFoundException;"));
@@ -391,13 +414,12 @@ final class AndroidContext {
         }
         case "checkCallingOrSelfPermission(Ljava/lang/String;)I", "checkSelfPermission(Ljava/lang/String;)I" -> { return permission((String) a[0]); }
         case "getSharedPreferences(Ljava/lang/String;I)Landroid/content/SharedPreferences;" -> {
-          return preferences((String) a[0]);
+          return preferences(Contexts.deviceProtected(self), (String) a[0]);
         }
         case "deleteSharedPreferences(Ljava/lang/String;)Z" -> {
-          String key = (String) a[0];
-          preferences.remove(key);
+          String path = PreferenceFiles.path(pkg, (String) a[0], Contexts.deviceProtected(self));
+          preferences.remove(path);
           if (!preferenceFiles) return 1;
-          String path = PreferenceFiles.path(pkg, key);
           vm.storage.remove(path + ".bak");
           return !vm.storage.present(path) || vm.storage.remove(path) ? 1 : 0;
         }
