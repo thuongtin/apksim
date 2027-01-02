@@ -873,11 +873,11 @@ final class Packages {
       }
       case "getComponentEnabledSetting(" + Component.TYPE + ")I" -> { return packages.enabled.getOrDefault(packages.own(a[0]).name(), 0); } // 0 too for a class the manifest lacks
       case "setComponentEnabledSetting(" + Component.TYPE + "II)V" -> {
-        String target = packages.known(a[0]);
         int state = (int) a[1];
         if (state < 0 || state > 4) throw new Vm.Thrown(new IllegalArgumentException("Invalid new component state: " + state));
+        String target = packages.known(a[0]);
         if (state == 0) packages.enabled.remove(target);
-        else packages.enabled.put(target, state);
+        else if (state == 1 || state == 2) packages.enabled.put(target, state);
         return null;
       }
       case "getApplicationEnabledSetting(" + S + ")I" -> {
@@ -983,8 +983,9 @@ final class Packages {
     for (var each : saved.entrySet()) {
       String name = each.getKey();
       int state = each.getValue();
-      if (state < 1 || state > 4) continue;
-      boolean declared = name.equals(pkg(vm)) || vm.framework.manifest == null;
+      boolean app = name.equals(pkg(vm));
+      if (app ? (state < 1 || state > 4) : (state != 1 && state != 2)) continue;
+      boolean declared = app || vm.framework.manifest == null;
       if (!declared) for (Kind kind : Kind.values())
         if (kind != Kind.APPLICATION && vm.framework.manifest.component(kind, name) != null) declared = true;
       if (declared) enabled.put(name, state);

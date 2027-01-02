@@ -46,8 +46,11 @@ public final class ComponentStates {
       saved.load(in);
     } catch (java.nio.file.NoSuchFileException e) {
       // None saved.
-    } catch (IOException | RuntimeException e) {
+    } catch (java.nio.charset.CharacterCodingException | IllegalArgumentException e) {
       System.err.println("[apksim] component states ignored: " + from + ": " + e);
+    } catch (IOException | RuntimeException e) {
+      System.err.println("[apksim] component states unreadable, not saving this session: " + from + ": " + e);
+      return;
     }
     PackageManager pm = org.robolectric.RuntimeEnvironment.systemContext.getPackageManager();
     loading = true;
@@ -59,8 +62,8 @@ public final class ComponentStates {
         } catch (NumberFormatException e) {
           continue;
         }
-        if (state < PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-            || state > PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED) {
+        if (state != PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            && state != PackageManager.COMPONENT_ENABLED_STATE_DISABLED) {
           continue;
         }
         try {

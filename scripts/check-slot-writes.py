@@ -52,7 +52,7 @@ def check(root):
     assert "key=aaaaa" in settings.read_text() and keep.read_bytes() == b"keep"
     assert not left and temps() == [keep], (left, temps())
     subprocess.run([*cmd, "permissions"], check=True)
-    identity = [device / (name + ".123-abcd.tmp") for name in ("android-id.properties", "boot.properties")]
+    identity = [device / (name + ".123-abcd.tmp") for name in ("android-id.properties", "boot.properties", "component-states")]
     for p in identity:
         p.write_bytes(b"partial")
     subprocess.run([*cmd, "lock"], check=True)

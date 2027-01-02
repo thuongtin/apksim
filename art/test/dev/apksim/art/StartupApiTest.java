@@ -57,6 +57,9 @@ public final class StartupApiTest {
     String setEnabled = "(Landroid/content/ComponentName;II)V";
     vm.call(pm, "setComponentEnabledSetting", setEnabled, alias, 2, 1);
     expect(2, vm.call(pm, "getComponentEnabledSetting", "(Landroid/content/ComponentName;)I", alias));
+    vm.call(pm, "setComponentEnabledSetting", setEnabled, alias, 3, 1);
+    vm.call(pm, "setComponentEnabledSetting", setEnabled, alias, 4, 1);
+    expect(2, vm.call(pm, "getComponentEnabledSetting", "(Landroid/content/ComponentName;)I", alias));
     try {
       vm.call(pm, "getActivityInfo", activity, alias, 0);
       throw new AssertionError("disabled component found");
