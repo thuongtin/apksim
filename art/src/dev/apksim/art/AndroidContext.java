@@ -248,13 +248,14 @@ final class AndroidContext {
   private int movePreferences(boolean from, boolean to, String name) {
     if (from == to) return 1;
     String source = PreferenceFiles.path(pkg, name, from), target = PreferenceFiles.path(pkg, name, to);
+    // No file to move: the objects the app holds, and their listeners, stay the ones it is given.
+    if (preferenceFiles && !vm.storage.present(source)) return 1;
     Obj held = preferences.remove(source);
     if (!preferenceFiles) {  // they are in memory only
       if (held != null) preferences.put(target, held);
       return 1;
     }
     preferences.remove(target);
-    if (!vm.storage.present(source)) return 1;
     vm.storage.directory(target.substring(0, target.lastIndexOf('/')));
     return vm.storage.move(source, target) ? 1 : 0;
   }

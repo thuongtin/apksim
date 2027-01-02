@@ -13,7 +13,7 @@ import java.io.File
  * `--env STORAGE_AREAS=OP[,OP...]` (either engine) [ComposeApp] sends this receiver each OP in turn, an "other:" one to
  * the receiver in the app's other process, and what it answers is logged, "StorageAreas: OP KEY=VALUE" a line: `write:V`
  * puts a value under the same names in both areas, `read` says what is there, `move:V` takes preferences and a database
- * from one area to the other, `moved` says where they are, `paths` the folders.
+ * from one area to the other, `again` asks for the same once more, `moved` says where they are, `paths` the folders.
  */
 open class StorageAreasReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
@@ -37,6 +37,11 @@ open class StorageAreasReceiver : BroadcastReceiver() {
       "move" -> {
         ce.getSharedPreferences(MOVED, Context.MODE_PRIVATE).edit().putString("k", "moved-$tag").commit()
         database(ce, MOVED, "moved-$tag")
+        out["prefs"] = de.moveSharedPreferencesFrom(ce, MOVED).toString()
+        out["database"] = de.moveDatabaseFrom(ce, MOVED).toString()
+      }
+      // The same again with nothing left to move, as such an app asks at every start.
+      "again" -> {
         out["prefs"] = de.moveSharedPreferencesFrom(ce, MOVED).toString()
         out["database"] = de.moveDatabaseFrom(ce, MOVED).toString()
       }

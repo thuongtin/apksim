@@ -146,6 +146,9 @@ try:
     check("moved", (said.get(("move:v2", "prefs")), said.get(("move:v2", "database"))), ("true", "true"))
     moved = {"ce.prefs": "none", "ce.database": "none", "de.prefs": "moved-v2", "de.database": "moved-v2"}
     check("from one area to the other", {k: said.get(("moved", k)) for k in moved}, moved)
+    said = run(["again", "moved"])
+    check("moving again", (said.get(("again", "prefs")), said.get(("again", "database"))), ("true", "true"))
+    check("leaves what is there", {k: said.get(("moved", k)) for k in moved}, moved)
     said = run(["moved"])
     check("and stays there", {k: said.get(("moved", k)) for k in moved}, moved)
 

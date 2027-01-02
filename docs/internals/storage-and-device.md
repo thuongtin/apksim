@@ -100,7 +100,8 @@ live changes. DataSlotTest covers both restarts, repeated opens, corrupt images 
   Application, which made a second one before there was one and threw before `super.attachBaseContext`. What needs the Application stays just before its
   onCreate (`SlotDevice.applicationMade`). Checked: `scripts/slot-check.sh` (the test app counts its starts in
   `attachBaseContext`, and reads the slot's settings, /sdcard, `--data-file`, `--sysfs` and the three of the install
-  there), `AndroidIdTest` and `InstallPermissionsTest`. Not done: the device-protected folder is a temp one, as before.
+  there), `AndroidIdTest` and `InstallPermissionsTest`. The device-protected folder is
+  kept in the slot too ("Device protected storage").
 - `AppBinding`: the Application class's static initializer runs when the Application is made, as on a device. Robolectric
   finds the class with `Class.forName`, which ran it before the slot, the package manager's entry and the bound process
   were there; `relocate-libs.java` has it looked up without that. `ActivityThread.mBoundApplication.info`, which

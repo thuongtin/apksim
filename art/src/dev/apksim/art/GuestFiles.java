@@ -515,16 +515,25 @@ final class GuestFiles {
   /**
    * An image from a build that had one folder for both storage areas: what the app put in its device protected storage
    * is among the rest, with nothing to tell it by, so the device protected folder starts as a copy, caches left out.
+   * Preferences and databases go first; what the quota has no room for is left out and said.
    */
   private void shareWithProtected() throws IOException {
     var copies = new java.util.LinkedHashMap<String, Node>();
     long room = LIMIT - used(null);
     byte[] buffer = new byte[64 * 1024];
-    for (var entry : tree.subMap(data + "/", data + "0").entrySet()) {  // '0' follows '/'
+    var order = new java.util.ArrayList<>(tree.subMap(data + "/", data + "0").entrySet());  // '0' follows '/'
+    // Stable, so a folder still comes before what is in it.
+    order.sort(java.util.Comparator.comparing(e -> !e.getKey().substring(data.length()).matches("/(shared_prefs|databases)(/.*)?")));
+    int left = 0;
+    for (var entry : order) {
       String under = entry.getKey().substring(data.length());
       Node from = entry.getValue();
       if (under.matches("/(cache|code_cache)/.*") || from.fixed || from.target != null || from.fifo || from.host != null) continue;
-      if (!from.folder() && (room -= from.size) < 0 || tree.size() + copies.size() >= MAX_ENTRIES) return;
+      if (tree.size() + copies.size() >= MAX_ENTRIES || !from.folder() && from.size > room) {
+        left++;
+        continue;
+      }
+      if (!from.folder()) room -= from.size;
       Node n = new Node(from.folder());
       n.mode = from.mode;
       n.id = ++nextId;
@@ -543,6 +552,8 @@ final class GuestFiles {
       }
       copies.put(protectedData + under, n);
     }
+    if (left > 0) System.err.println("[apksim] art: the data slot has no room to copy " + left
+        + " entries into device protected storage; they stay in the app's other data");
     tree.putAll(copies);
   }
 
@@ -666,6 +677,8 @@ final class GuestFiles {
     String source = pathOf(context("getDatabasePath(Ljava/lang/String;)Ljava/io/File;", new Object[]{name}, from));
     String target = pathOf(context("getDatabasePath(Ljava/lang/String;)Ljava/io/File;", new Object[]{name}, to));
     if (source.equals(target)) return true;
+    // Nothing to move (an app asks at every start): what is already in the other area stays.
+    if (!present(source)) return true;
     boolean moved = true;
     for (String end : new String[]{"", "-journal", "-wal", "-shm"}) {
       if (present(source + end)) moved &= move(source + end, target + end);
