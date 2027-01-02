@@ -550,6 +550,7 @@ final class SlotDevice {
   static synchronized void close() {
     flush();
     PersistedJobs.close();
+    ComponentStates.close();
     dir = null;
     lastSettings = null;
   }

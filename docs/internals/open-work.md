@@ -10,6 +10,16 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   cheaper box than `localBoundingBoxOf` from the root (offsets handed down the tree where no layer transforms);
   subtree requests; reading minified Compose by shape; counts from a host's very first composition (a new host is
   found within 16 frames); the first snapshot of a run, which is uncompiled code (15 to 45 ms once).
+- **System state an app sets that is lost when it is closed (2027-01-02):** a device keeps it outside the process;
+  where it is only in ours, the app's data and "the system" disagree at the next launch. Component enabled states are
+  kept now (storage-and-device.md "Component enabled states"). Left, by reading the code, none run. Default engine:
+  the application's own enabled state, notification channels and groups, dynamic and pinned shortcuts, MIME groups,
+  the app's night mode, app op modes, the installer an app sets, bound widget ids. ART, even with a named slot:
+  permission grants, per-app locales and night mode, accounts, persisted jobs, Android Keystore keys (the slot's files
+  stay, so what such a key encrypted could not be read again: inferred), `firstInstallTime`, channels, shortcuts, MIME
+  groups, widget ids. Each wants what the component states got: a fixture that prints the state in
+  `Application.onCreate` of the next launch, and an emulator's lines over `am force-stop` to expect. Alarms are not in
+  the list: a device loses them at a restart too.
 - **`android:process` (issue 877):** an app runs as one JVM process, so components declared in another process
   share the main process's Application (created once in an ordinary launch; a test run makes one per test, statics kept), statics, main looper and one copy of each native library;
   `Process.myPid()` and `getpid()` are the same for all of them. A library that each process initialises with its own

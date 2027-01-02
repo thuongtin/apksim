@@ -1,6 +1,6 @@
 package org.robolectric.android.controller;
 
-// apksim's copy of Robolectric 4.18.1's ActivityController, ahead of it on the class path. Ten changes:
+// apksim's copy of Robolectric 4.18.1's ActivityController, ahead of it on the class path. Eleven changes:
 // 1. In configurationChange: no System.gc() after the old activity is destroyed. It is a full stop-the-world collection
 //    inside every rotation, appearance, locale or font-scale change that recreates an activity (any in the stack, shown
 //    or not): ~60 ms on the test app's heap, 180-250 ms with 500 MB live, with every thread stopped, where a device
@@ -27,6 +27,8 @@ package org.robolectric.android.controller;
 //    a device does before onStop: the app hears there that its surface goes. Any other window has none and is kept.
 // 9. A headset's activity that is made again is in the space of the one before (dev.apksim.xr.XrScene.madeAgain).
 // 10. An activity that was started on another display is made again there (stayOn): it moved to the default display.
+// 11. Enabling the activity's component before attach is not a state the app set, so it is not kept for the next
+//     launch (dev.apksim.ComponentStates.notTheApps).
 
 import static android.os.Build.VERSION_CODES.N_MR1;
 import static android.os.Build.VERSION_CODES.O_MR1;
@@ -223,8 +225,9 @@ public class ActivityController<T extends Activity>
     PackageManager packageManager = context.getPackageManager();
     ComponentName componentName = new ComponentName(context.getPackageName(), componentClassName);
     ((ShadowPackageManager) extract(packageManager)).addActivityIfNotPresent(componentName);
-    packageManager.setComponentEnabledSetting(
-        componentName, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, 0);
+    // apksim, change 11: Robolectric's own step, not a state the app chose, so not one to keep for the next launch.
+    dev.apksim.ComponentStates.notTheApps(() -> packageManager.setComponentEnabledSetting(
+        componentName, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, 0));
     ShadowActivity shadowActivity = Shadow.extract(component);
     shadowActivity.callAttach(
         getIntent(), activityOptions != null ? activityOptions : displayOptions, lastNonConfigurationInstances, overrideConfig);

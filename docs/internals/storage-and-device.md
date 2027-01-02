@@ -604,11 +604,51 @@ back in the new one.
 
 Not done: jobs scheduled by a secondary process (`--processes declared`) or by another app in the manager's shared JVM
 are not saved; a kill in the 100 ms after a change loses that change; a job is dropped when its service is declared
-`android:enabled="false"` and the app enables it at run time, because that enabled state does not outlive the process; an
+`android:enabled="false"` and the app enables it at run time (written when that enabled state did not outlive the
+process; it does now, "Component enabled states" below, and this was not checked again for such a job); an
 older apksim neither reads nor removes the file, so going back to a newer one brings back the jobs as they were last
 saved, also ones since run or cancelled; a restored job's deadline is stored but, as for
 every job here, does not force a run before the delay and constraints allow it; the ART engine (`art/Jobs.java`) keeps
 its jobs as interpreter objects and persists none of them. Checked by `scripts/job-persist-check.sh`.
+
+## Component enabled states
+
+What an app sets with `PackageManager.setComponentEnabledSetting`, or the list form `setComponentEnabledSettings` of API
+33, outlives its process, as on a device, where the package manager keeps the state with the install until the app is
+removed (`ComponentStates`, the fork's). Closing the app and opening it on the same data finds the states in
+`Application.onCreate`: `getComponentEnabledSetting` answers them and `getPackageInfo`, `queryIntentActivities` and the
+rest list or leave out the component accordingly.
+
+Why it matters beyond the component itself: an app can disable a component of its own as a mark of this install and
+keep the same mark in its data. Data that says "disabled" on a system that says "default" then means the data was
+restored on another phone, and such an app throws its device registration away and registers again. Without the kept
+state that was every launch here. A large app did so; found by reading its code and by its registration store, whose
+client id was new at each launch.
+
+- Default engine: `<slot>.device/component-states`, a properties file with a line for each component whose state is not
+  the default (class name, state 1 to 4). It is written whole, synced and renamed into place (`SlotDevice.write`) on the
+  calling thread before the call returns, so a process killed afterwards has it, and removed with the last state.
+  `AppDataSlot.packageInstalled` applies it before `PersistedJobs` and before any of the app's code. So `--fresh`,
+  `ctl.py erase`, instance backup, restore and delete cover it as they cover the folder. A line for a class the
+  installed version does not declare, or with a state that is none, is passed over (a device drops the state of a
+  component an update removed); a file that cannot be read is ignored with one line on stderr and replaced at the next
+  change. Robolectric's `ActivityController` enables each activity it starts; that is the runtime's own step and is
+  not saved (`ComponentStates.notTheApps`), so the file holds only what the app chose. The list form goes through the single setter, so it has the same check of the class and is kept too
+  (Robolectric wrote its map directly).
+- ART: the states are in `Packages.enabled` of the Vm. A named slot (`--data-slots NAME`) keeps them in its image after
+  the settings (`DataSlot`, format `0x41525403`, written only when there is a state to keep, so a slot without one stays
+  readable by older builds; an older build refuses a slot that has one). A launch without a slot keeps nothing, as for its
+  files. An in-process restart (`AppRestarts`) carries them as it carries the files.
+
+Checked on an Android 16 emulator (API 36, Google APIs image) with testapks/component-fixture over `am force-stop` and
+`adb install -r` of a version without one component: the lines `scripts/component-state-check.sh` expects on both
+engines are the ones it printed. `DataSlotTest` covers the slot's format.
+
+Not done: the default engine does not keep the application's own enabled state (`setApplicationEnabledSetting`; ART's
+slot does, as it is in the same map); a secondary process
+(`--processes declared`) reads the states and saves none, and another app in the manager's shared JVM saves none; an
+older apksim neither reads nor removes the file, so going forward again brings back the states last saved; test runs
+have no slot and keep nothing.
 
 ## Resources on ART
 

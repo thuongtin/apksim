@@ -18,6 +18,7 @@ final class AppRestarts implements AutoCloseable {
   private DataSlot slot;
   private FileChannel image;
   private java.util.Map<String, String> settings;
+  private java.util.Map<String, Integer> states;
   private boolean restarted;
 
   boolean restarted() { return restarted; }
@@ -33,6 +34,8 @@ final class AppRestarts implements AutoCloseable {
       image = null;
       DeviceSettings.restore(vm, settings);
       settings = null;
+      Packages.of(vm).restoreStates(states);
+      states = null;
       vm.framework.context.preferenceFiles = true;
     }
     Exit exit = enabled ? new Exit(vm) : null;
@@ -125,6 +128,7 @@ final class AppRestarts implements AutoCloseable {
         READ, WRITE, DELETE_ON_CLOSE, LinkOption.NOFOLLOW_LINKS);
     var out = new DataOutputStream(new BufferedOutputStream(Channels.newOutputStream(image)));
     settings = DeviceSettings.persistent(vm);
+    states = Packages.of(vm).keptStates();
     vm.storage.save(out);
     out.flush();
     image.position(0);
