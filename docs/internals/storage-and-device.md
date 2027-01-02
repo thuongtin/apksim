@@ -539,10 +539,19 @@ Both stay until the app is uninstalled or its data cleared, and the same file na
   a folder in `dataDir` whose name is 256 characters, because a build from before refuses a path outside `dataDir` and the
   external folder; that build keeps it as a hidden folder. No app can make a name that long (255 is the most), so a folder
   of the app's own is never taken for it. An image without that entry is from such a build: the device protected folder then starts as a
-  copy of the app's data (caches left out), since what the app put there cannot be told from the rest.
+  copy of the app's data (caches left out), since what the app put there cannot be told from the rest. The copy leaves
+  half of the slot's quota and of its entries free: a SQLite database is a host file that grows with nothing to stop it,
+  and a slot over the quota is not saved at all when it ends, losing the whole session (older than this copy, and not
+  changed). When all of the data does not fit in that half, only `shared_prefs` and `databases` are copied; when those do
+  not fit either, nothing is. Either is logged, and the originals stay where they were. A build from before that is run
+  again on the slot writes what the app means for device protected storage into `dataDir`; back on this build, the device
+  protected folder still holds what it held.
 
-Checked by `scripts/storage-areas-check.py STATE_DIR APK --engine default|art` (by hand). Not done: nothing is locked
-before a first unlock, and `android:defaultToDeviceProtectedStorage` is not honoured: such an app's own context stays on
+Checked by `scripts/storage-areas-check.py STATE_DIR APK --engine default|art` (by hand); on ART it also upgrades two
+images from before with much in them, under a small quota (`--jvm -Dapksim.art.slotQuota=BYTES`, which can only lower it).
+Not done: `scripts/replay-adb.py` does not put a checkpoint's `device/user_de` on a real device (only `device/sdcard` and
+`device/settings.properties`); nothing is locked before
+a first unlock, and `android:defaultToDeviceProtectedStorage` is not honoured: such an app's own context stays on
 `dataDir`, which keeps its files, but under another path and with `isDeviceProtectedStorage` of the other area false.
 
 ## AccountManager

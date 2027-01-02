@@ -120,6 +120,78 @@ def holds(what, said, op, ce, de, shared=None):
         check(f"{what}: shared storage", {k: said.get((op, k)) for k in SHARED}, {k: f"{k}-{shared}" for k in SHARED})
 
 
+def crc32c(data):
+    """The checksum an ART slot image ends with (java.util.zip.CRC32C)."""
+    table = []
+    for n in range(256):
+        for _ in range(8):
+            n = n >> 1 ^ 0x82F63B78 * (n & 1)
+        table.append(n)
+    crc = 0xFFFFFFFF
+    for byte in data:
+        crc = crc >> 8 ^ table[(crc ^ byte) & 0xFF]
+    return crc ^ 0xFFFFFFFF
+
+
+def as_before_the_areas(image):
+    """The image as a build with one folder for both areas would have left it: no device protected entries."""
+    data = image.read_bytes()[:-8]  # the checksum
+    magic, = struct.unpack_from(">I", data)
+    out, at, dropped = bytearray(data[:4]), 4, 0
+
+    def utf():
+        nonlocal at
+        size, = struct.unpack_from(">H", data, at)
+        at += 2 + size
+        return data[at - size:at]
+
+    while True:
+        start = at
+        path = utf()
+        if not path:
+            break
+        mode, _, _, size = struct.unpack_from(">IqqI", data, at)
+        size -= (size >> 31) << 32
+        at += 24
+        if mode & 1 << 16:  # extended attributes
+            count, = struct.unpack_from(">I", data, at)
+            at += 4
+            for _ in range(count):
+                utf()
+                length, = struct.unpack_from(">I", data, at)
+                at += 4 + length
+        if size == -2:  # a link's text
+            utf()
+        at += max(size, 0)
+        if b"/.apksim_device_protected" in path:
+            dropped += 1
+        else:
+            out += data[start:at]
+    assert dropped and magic, f"no device protected entries in {image}"
+    out += data[start:]  # the empty name and the settings
+    image.write_bytes(bytes(out) + struct.pack(">q", crc32c(out)))
+
+
+def upgrade_full_slots():
+    """An image from before the two areas, with much in it: the first launch must not fill the slot with copies."""
+    quota = 32  # MiB, in place of the gigabyte
+    small = ["--jvm", f"-Dapksim.art.slotQuota={quota << 20}"]
+    for slot, fill, what, copied in (("storagehalf", 15, "a slot half full", "ce-v1"), ("storagefull", 20, "a fuller slot", "none")):
+        run(["write:v1", f"fill:{fill}", "read"], "--fresh", *small, slot=slot)
+        images = list(state.rglob(f"{slot}-0.bin"))
+        assert len(images) == 1, images
+        as_before_the_areas(images[0])
+        said = run(["read", "sizes", "grow:8"], *small, slot=slot)
+        check(f"{what}, upgraded: its own data", (said.get(("read", "ce.files")), said.get(("sizes", "ce.bigFill"))),
+              ("files-ce-v1", str(fill << 20)))
+        check(f"{what}, upgraded: preferences and database copied", (said.get(("read", "de.prefs")), said.get(("read", "de.database"))),
+              (copied, copied))
+        check(f"{what}, upgraded: the large file not copied", said.get(("sizes", "de.bigFill")), "0")
+        said = run(["sizes", "read"], *small, slot=slot)
+        check(f"{what}: what the session added is saved", said.get(("sizes", "ce.bigGrown")), "8")
+        check(f"{what}: and stays upgraded", (said.get(("read", "de.prefs")), said.get(("read", "ce.prefs"))), (copied, "ce-v1"))
+
+
 try:
     try:
         socket.create_connection(("127.0.0.1", port), timeout=1).close()
@@ -172,6 +244,8 @@ try:
     holds("the first again", run(["read"]), "read", f"ce-{last}", f"de-{last}")
     holds("as another device", run(["read"], "--device", "pixel-10-pro-fold"), "read", f"ce-{last}", f"de-{last}")
     holds("--fresh forgets", run(["read"], "--fresh"), "read", "none", "none")
+    if art:
+        upgrade_full_slots()
 finally:
     if proc:
         proc.kill()

@@ -514,7 +514,7 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
   thread, null map entries, another slot, two processes and `--fresh`; by hand),
   `storage-areas-check.py STATE_DIR APK [APKSIM] [--engine default|art]` (test app: what `StorageAreasReceiver` keeps in
   credential and in device protected storage is there after quitting, and on the default engine after kill -9 and from a
-  copy of the slot; the two stay apart, moves between them, a second process, another slot and `--fresh`; by hand),
+  copy of the slot; the two stay apart, moves between them, a second process, another slot and `--fresh`; on ART, that upgrading a slot with much in it leaves room to work in; by hand),
   `permission-persist-check.py STATE_DIR APK [APKSIM]` (test app: quits and launches again, and what was allowed, denied, revoked or reset is as it was left; also checks both answers on a failed write and retry; by hand),
   `permission-request-check.py PORT` (runtime permission requests of a framework Fragment and of an activity on `apksim://permissions`: noticed, asked in order, answered once, and across `recreate`, `process-death` and `restart`; ci-smoke's app leg),
   `replay-check.py --part basic` checks that typing replaces the selected range in a focused

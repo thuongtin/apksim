@@ -13,7 +13,8 @@ import java.io.File
  * `--env STORAGE_AREAS=OP[,OP...]` (either engine) [ComposeApp] sends this receiver each OP in turn, an "other:" one to
  * the receiver in the app's other process, and what it answers is logged, "StorageAreas: OP KEY=VALUE" a line: `write:V`
  * puts a value under the same names in both areas, `read` says what is there, `move:V` takes preferences and a database
- * from one area to the other, `again` asks for the same once more, `moved` says where they are, `paths` the folders.
+ * from one area to the other, `again` asks for the same once more, `moved` says where they are, `paths` the folders, `fill:N` and
+ * `grow:N` a file and a database row of N MiB, `sizes` says how long they are.
  */
 open class StorageAreasReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
@@ -51,6 +52,17 @@ open class StorageAreasReceiver : BroadcastReceiver() {
           out["$name.database"] = if (area.getDatabasePath(MOVED).exists()) row(area, MOVED) else "none"
         }
       }
+      // A slot with much in it, and a session that adds to it.
+      "fill" -> out["bytes"] = big(ce, FILL, tag.toInt()).toString()
+      // In a database, which a runtime may let grow past what files can.
+      "grow" -> ce.openOrCreateDatabase(GROWN, Context.MODE_PRIVATE, null).use {
+        it.execSQL("CREATE TABLE IF NOT EXISTS t (v BLOB)")
+        it.execSQL("INSERT INTO t VALUES (zeroblob(${tag.toInt() shl 20}))")
+      }
+      "sizes" -> {
+        for ((name, area) in listOf("ce" to ce, "de" to de)) out["$name.$FILL"] = File(area.filesDir, FILL).length().toString()
+        out["ce.$GROWN"] = (ce.getDatabasePath(GROWN).length() shr 20).toString()
+      }
       "paths" -> {
         out["ce"] = ce.dataDir.path
         out["de"] = de.dataDir.path
@@ -70,6 +82,13 @@ open class StorageAreasReceiver : BroadcastReceiver() {
     val op = intent.getStringExtra("label") ?: asked
     for ((key, value) in out) Log.i(TAG, "$op $key=$value")
     Log.i(TAG, "$op done")
+  }
+
+  private fun big(area: Context, name: String, mebibytes: Int): Long {
+    val file = File(area.filesDir, name)
+    val chunk = ByteArray(1 shl 20) { 1 }
+    file.outputStream().use { out -> repeat(mebibytes) { out.write(chunk) } }
+    return file.length()
   }
 
   private fun write(area: Context, value: String) {
@@ -128,6 +147,8 @@ open class StorageAreasReceiver : BroadcastReceiver() {
       }
     }
 
+    private const val FILL = "bigFill"
+    private const val GROWN = "bigGrown"
     const val NAME = "storage-areas"
     const val MOVED = "storage-areas-moved"
   }

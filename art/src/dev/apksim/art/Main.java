@@ -176,6 +176,8 @@ public final class Main {
               System.setProperty("apksim.exitMarks", "true");
             } else if (value.matches("-Dapksim\\.exitTag=[0-9a-f]{32}") && exitTag.isEmpty()) {
               exitTag = value.substring("-Dapksim.exitTag=".length()) + " ";
+            } else if (value.matches("-Dapksim\\.art\\.slotQuota=[0-9]{1,10}")) {
+              System.setProperty("apksim.art.slotQuota", value.substring("-Dapksim.art.slotQuota=".length())); // it can only lower it
             } else if (value.equals("-Dapksim.deps=true")) {
               System.setProperty("apksim.deps", "true");
             } else if (value.startsWith("-Dapksim.deps.packages=")) {

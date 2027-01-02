@@ -15,8 +15,9 @@ final class GuestFiles {
   private static final String READER = "Ljava/io/FileReader;", WRITER = "Ljava/io/FileWriter;", RANDOM = "Ljava/io/RandomAccessFile;";
   private static final String CHANNEL = "Ljava/nio/channels/FileChannel;", DESCRIPTOR = "Ljava/io/FileDescriptor;";
   private static final String EXTERNAL = "/storage/emulated/0";
-  /** All files together. Contents above SPILL live in unnamed host temporary files, not on the Java heap. */
-  static final int LIMIT = 1 << 30;
+  /** All files together. Contents above SPILL live in unnamed host temporary files, not on the Java heap.
+   * The property only lowers it, for checks of a full slot without writing a gigabyte. */
+  static final int LIMIT = (int) Math.min(1 << 30, Long.getLong("apksim.art.slotQuota", 1 << 30));
   private static final int SPILL = 1 << 20;
   private static final int MAX_ENTRIES = 100_000;
   // Older readers reject this mode bit. Files without attributes retain their original layout.
@@ -652,25 +653,28 @@ final class GuestFiles {
   /**
    * An image from a build that had one folder for both storage areas: what the app put in its device protected storage
    * is among the rest, with nothing to tell it by, so the device protected folder starts as a copy, caches left out.
-   * Preferences and databases go first; what the quota has no room for is left out and said.
+   * The copy must leave the slot room to work in, as a database grows with nothing to stop it and a slot past the quota
+   * is not saved: half the quota and of the entries stays free. What does not fit in the other half is narrowed to
+   * preferences and databases, or to nothing, and said.
    */
   private void shareWithProtected() throws IOException {
+    var all = new java.util.ArrayList<Map.Entry<String, Node>>();
+    for (var entry : tree.subMap(data + "/", data + "0").entrySet())  // '0' follows '/'
+      if (!entry.getKey().substring(data.length()).matches("/(cache|code_cache)/.*") && !entry.getValue().fixed) all.add(entry);
+    var chosen = all;
+    long room = LIMIT / 2 - used(null);
+    if (!fits(chosen, room)) {
+      chosen = new java.util.ArrayList<>(all);
+      chosen.removeIf(e -> !e.getKey().substring(data.length()).matches("/(shared_prefs|databases)(/.*)?"));
+      if (!fits(chosen, room)) chosen.clear();
+      System.err.println("[apksim] art: the data slot is too full to copy all of the app's data into device protected storage: "
+          + (chosen.isEmpty() ? "nothing" : "only preferences and databases") + " copied, the rest stays in the app's other data");
+    }
     var copies = new java.util.LinkedHashMap<String, Node>();
-    long room = LIMIT - used(null);
     byte[] buffer = new byte[64 * 1024];
-    var order = new java.util.ArrayList<>(tree.subMap(data + "/", data + "0").entrySet());  // '0' follows '/'
-    // Stable, so a folder still comes before what is in it.
-    order.sort(java.util.Comparator.comparing(e -> !e.getKey().substring(data.length()).matches("/(shared_prefs|databases)(/.*)?")));
-    int left = 0;
-    for (var entry : order) {
+    for (var entry : chosen) {
       String under = entry.getKey().substring(data.length());
       Node from = entry.getValue();
-      if (under.matches("/(cache|code_cache)/.*") || from.fixed || from.host != null) continue;
-      if (tree.size() + copies.size() >= MAX_ENTRIES || !from.folder() && from.size > room) {
-        left++;
-        continue;
-      }
-      if (!from.folder()) room -= from.size;
       Node n = new Node(from.folder());
       n.mode = from.mode;
       n.id = ++nextId;
@@ -693,9 +697,14 @@ final class GuestFiles {
       }
       copies.put(protectedData + under, n);
     }
-    if (left > 0) System.err.println("[apksim] art: the data slot has no room to copy " + left
-        + " entries into device protected storage; they stay in the app's other data");
     tree.putAll(copies);
+  }
+
+  /** Whether a copy of every one of these takes no more than `room` bytes, and leaves half the entries free. */
+  private boolean fits(java.util.List<Map.Entry<String, Node>> entries, long room) {
+    long bytes = 0;
+    for (var entry : entries) if (!entry.getValue().folder()) bytes += entry.getValue().size;
+    return bytes <= room && tree.size() + entries.size() <= MAX_ENTRIES / 2;
   }
 
   /** Passive snapshot of app-writable storage into a flight-recorder checkpoint data.zip (SlotPack layout). */

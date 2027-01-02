@@ -8,13 +8,16 @@
   - The two areas are two folders: the same name in both is two files.
   - A file open in either is named in `/proc/self/fd` by the path the app knows it by.
   - A slot written by a build from before opens with nothing lost; on ART its device protected folder starts as a copy
-    of the app's data.
+    of the app's data, and that copy leaves half of the quota and of the entries free (else only preferences and
+    databases, else nothing): a slot near the quota loses a whole session.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/AppDataSlot.java`: `take`, `protectedDir`
     - `runtime/src/main/java/dev/apksim/FlightRecorder.java`: the checkpoint's open databases
     - `runtime/src/main/java/dev/apksim/DevicePaths.java`, `native/devicepaths.c`: the folder among the app's own
-    - `art/src/dev/apksim/art/GuestFiles.java`: the second data folder, `save`, `restore`, `moveDatabase`
+    - `art/src/dev/apksim/art/GuestFiles.java`: the second data folder, `save`, `restore`, `moveDatabase`, the quota's
+      lowering property
+    - `art/src/dev/apksim/art/Main.java`: `--jvm -Dapksim.art.slotQuota=BYTES`
     - `art/src/dev/apksim/art/AndroidContext.java`, `Contexts.java`, `Database.java`, `FileOperations.java`,
       `PreferenceFiles.java`: the context's storage area
     - `testapks/composeapp/app/src/main/kotlin/dev/apksim/composeapp/ComposeApp.kt`, `testapks/composeapp/app/src/main/AndroidManifest.xml`
