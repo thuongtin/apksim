@@ -246,3 +246,9 @@ galaxy-z-flip7	hw.refresh.hz	120	published	spec-flip7
 +apksim-auto	include	+apksim		
 +apksim-auto	ro.product.model	apksim Automotive	own	device
 +apksim-auto	ro.product.device	apksim_auto	own	device
++apksim-xr	include	+apksim		
++apksim-xr	ro.product.model	apksim Headset	own	device
++apksim-xr	ro.product.device	apksim_xr	own	device
++apksim-glasses	include	+apksim		
++apksim-glasses	ro.product.model	apksim Glasses	own	device
++apksim-glasses	ro.product.device	apksim_glasses	own	device

@@ -34,6 +34,19 @@ open class ComposeApp : Application() {
   }
 
   /**
+   * Calls of the package manager that an app may make while its Application is still being created. None of them may
+   * create it again. Returns how many shared libraries there are.
+   */
+  private fun askedEarly(base: android.content.Context): Int {
+    val pm = base.packageManager
+    if (Build.VERSION.SDK_INT >= 30) {
+      try { pm.getMimeGroup("none") } catch (_: IllegalArgumentException) {}
+    }
+    if (Build.VERSION.SDK_INT >= 33) pm.getLaunchIntentSenderForPackage(base.packageName)
+    return pm.getSharedLibraries(0).size
+  }
+
+  /**
    * With `--jvm -Ddev.apksim.testapp.crash_in_attach=true` (apksim only: a device has no such property), throws here,
    * before onCreate: apksim must crash as a device does, FATAL EXCEPTION and the process ended (issue 104).
    */
@@ -41,7 +54,9 @@ open class ComposeApp : Application() {
     // Before this object has a Context: the package manager must not ask it anything.
     val own = base.packageManager.getPackageInfo(base.packageName, PackageManager.GET_PERMISSIONS)
     vibrateBeforeAttach = own.requestedPermissions?.indexOf(Manifest.permission.VIBRATE)?.let { own.requestedPermissionsFlags?.getOrNull(it) }
+    val librariesBefore = askedEarly(base)
     super.attachBaseContext(base)
+    librariesAtAttach = listOf(librariesBefore, askedEarly(base))
     DeviceProbe.setBeforeAsking()  // first: a read of its switch would be the first question
     densityAtAttach = base.resources.displayMetrics.densityDpi
     brightnessAtAttach = try { Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS) } catch (e: Settings.SettingNotFoundException) { null }
@@ -316,6 +331,8 @@ open class ComposeApp : Application() {
     @Volatile var androidIdAtAttach: String? = null
     /** The flags the package manager gave of VIBRATE before Application.attachBaseContext (InstallPermissionsTest). */
     @Volatile var vibrateBeforeAttach: Int? = null
+    /** How many shared libraries the package manager listed before and after super.attachBaseContext (SharedLibrariesTest). */
+    @Volatile var librariesAtAttach: List<Int>? = null
     @Volatile var startsAtAttach = 0
     /** What attachBaseContext saw of the persistent slot and device identity, and whether onCreate still saw the file it wrote. */
     @Volatile var attachIdSnapshot: String? = null

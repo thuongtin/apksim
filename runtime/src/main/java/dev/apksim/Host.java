@@ -556,7 +556,7 @@ public class Host {
    */
   static boolean recreate(org.robolectric.android.controller.ActivityController<?> c) {
     Host h = current;
-    return h != null && h.controls != null && h.controls.recreate(c);
+    return h != null && h.controls != null && (h.controls.recreate(c) || Device.glassesConnected && Glasses.recreate(c));
   }
 
   /**
@@ -729,6 +729,11 @@ public class Host {
           }
         }
         long start = System.nanoTime();
+        // A menu handoff must interrupt scripted typing even while it has priority over window input.
+        if (!SimWindow.isHeadless() && Control.port() != 0) {
+          int request = SimWindow.nativeInputControl(Control.leases.menuState());
+          if (request != 0 && Control.leases.window(request == 1)) cancelQueuedInput();
+        }
         // About one event per 8 ms: a gesture needs time and looper turns between its events, or the app's
         // gesture detectors see no movement. Real mouse input rarely hits this limit.
         // A timed drag's move goes out once a vsync (moveDue): while one runs the loop turns at each vsync (pace), and the
@@ -795,6 +800,24 @@ public class Host {
         }
         Control.Pending cmd;
         while ((cmd = heldQuery != null ? heldQuery : Control.QUEUE.poll()) != null) {
+          if (cmd.client != null) {
+            if (Control.leases.stale(cmd.client)) {
+              heldQuery = null;
+              cmd.fail("error: dropped by an input handoff");
+              continue;
+            }
+            if (cmd.args[0].equals("claim")) {
+              // Only a human takeover or release reaches the queue. A disconnected socket's
+              // release can have lost a race with the Mac taking over.
+              boolean take = cmd.args[1].equals("human");
+              if (take || Control.leases.holding(cmd.client)) {
+                Control.leases.handoff(cmd.client, take);
+                cancelQueuedInput();
+              }
+              cmd.finish("ok");
+              continue;
+            }
+          }
           // A query of a screen that builds its accessibility tree only once asked (Flutter's) waits for it, and what came after with it.
           heldQuery = LateTrees.reads(cmd.args) && !controls.hidden() && LateTrees.waking(rootViews(), !cmd.args[0].equals("autofill")) ? cmd : null;
           if (heldQuery != null) break;
@@ -843,6 +866,7 @@ public class Host {
           }
           // Also behind an event this turn dispatched: what it posted runs below (Back on the root activity hides the app).
           if ((startsActivity(cmd.args) || editsText(cmd) || cmd.args[0].equals("tap-text") && awayInFront
+              || cmd.args[0].equals("xr") && cmd.args.length > 1 && !cmd.args[1].equals("info")  // it moves what the input is meant for
               || AppProcesses.on && AppProcesses.other() && AwayCommands.theirs(cmd.args)) && (!pendingScript.isEmpty() || drag != null || lastInput == start)) {
             afterInput.add(new AfterInput(cmd, System.nanoTime()));
             pendingScript.add(new SimWindow.Event(AFTER_INPUT, 0, 0, 0));
@@ -982,6 +1006,11 @@ public class Host {
         List<View> roots = rootViews();
         hideLateWindows(roots);  // before anything draws or takes input this turn
         syncWindowPositions(roots);
+        if (Device.glassesConnected) {
+          List<View> there = Glasses.windows();
+          syncWindowPositions(there);
+          Glasses.frame(there, hw);
+        }
         // A frame is drawn at a vsync (the Choreographer's, which this turn ran) or when none is pending (a window dirtied
         // outside a traversal: a TextureView's picture). Not on a turn between: input dispatched at a turn's start
         // dirties the window at once, and drawing it then drew a frame the pending vsync drew again (a slow drag drew
@@ -1624,6 +1653,8 @@ public class Host {
         destroyActivity(done);
       }
     });
+    if (Device.glassesConnected) Glasses.empty(null);
+    if (onRestart != null) onRestart.run();
     controls.results().clear();
     controls.permissions().clear();
     WebViews.consoleObjects = 0;  // webconsole: a start of the app has it off, whoever asked for it before
@@ -2141,7 +2172,7 @@ public class Host {
   private record AfterInput(Control.Pending cmd, long since) {}
 
   /**
-   * Commands that start an activity or clear an editor, waiting for the input queued before them: Back, keys and text are answered once
+   * Commands that start an activity, leave a car's screen or clear an editor, waiting for the input queued before them: Back, keys and text are answered once
    * queued, and an `open` sent next covered the screen they were meant for before they were dispatched (issue 1178).
    * A clear would erase only a prefix. Reads can still run at once, a gesture going on or not.
    */
@@ -2157,6 +2188,8 @@ public class Host {
         || a.length > 1 && (a[0].equals("system") && (a[1].equals("deliver") || a[1].equals("activate"))
         || (a[0].equals("tile") || a[0].equals("watchface")) && a[1].equals("show") || a[0].equals("complication") && a[1].equals("tap")
         || a[0].equals("launcher") && (a[1].equals("open") || a[1].equals("shortcut"))
+        || a[0].equals("car") && List.of("show", "back", "finish").contains(a[1])  // leaving a screen is as `open`: the input is for it
+        || a[0].equals("widget") && List.of("show", "add", "configure", "pin").contains(a[1])
         || a[0].equals("notifications") && (a[1].equals("open") || a[1].equals("action") || a[1].equals("reply")
             || a[1].equals("ongoing") && a.length > 2));
   }
@@ -2312,6 +2345,19 @@ public class Host {
     });
     settledTreeRev = -1;
     if (gridHz() < 120) postInputFrames = 4;
+  }
+
+  /** Called on the dispatch thread before acknowledging a change of human ownership. */
+  private void cancelQueuedInput() {
+    if (replacement != null) endReplacement().fail("error: typing interrupted by an input handoff");
+    pendingScript.clear();
+    for (AfterInput a; (a = afterInput.poll()) != null; ) a.cmd.fail("error: dropped by an input handoff");
+    drags.clear();
+    drag = null;
+    pendingHighSurrogate = 0;
+    committingRun = null;
+    if (touchTarget != null) dispatch(new SimWindow.Event(SimWindow.CANCEL, 0, 0, 0));
+    SimWindow.cursor(null);
   }
 
   /** The next input to dispatch: a timed drag's, else scripted input, else the window's. */
@@ -2642,7 +2688,7 @@ public class Host {
     }
     // The activity's other windows (dialogs, popups) go with it, as the window manager hides an app token's windows.
     // Only those hidden here are shown again: a dialog the app hid (Dialog.hide) stays hidden.
-    for (View r : rootViews()) {
+    for (View r : windowsOf(a)) {
       if (r == decor || TestActivities.activityOf(r) != a) continue;
       setSecondaryWindowVisible(r, visible);
     }
@@ -2707,6 +2753,11 @@ public class Host {
       // after the hide, which a dialog on another looper does itself, later.
       setSecondaryWindowVisible(r, false, true);
     }
+  }
+
+  /** The windows of the display the activity is on. */
+  private static List<View> windowsOf(Activity a) {
+    return Device.glassesConnected && Glasses.has(a) ? Glasses.windows() : rootViews();
   }
 
   private static void setChildWindowVisible(View r, boolean visible) {
@@ -2873,6 +2924,24 @@ public class Host {
     org.robolectric.shadows.ShadowViewConfiguration.setHasPermanentMenuKey(false);  // again: the last test may have set it
   }
 
+  /** What a `restart` ends beside the activities: a widget's settings ({@link WidgetScreen}). Null until those are used. */
+  static Runnable onRestart;
+
+  /** As Activity.finishActivity: what A started for the result REQUEST. */
+  static void finishChild(Activity a, int request) {
+    current.takeStarts();
+    current.asked.removeIf(ask -> ask.start.requestCode == request && ask.by != null && ask.by.get() == a);  // not there yet
+    for (ActivityController<? extends Activity> c : List.copyOf(current.stack)) {
+      if (current.controls.results().startedBy(c, a, request)) c.get().finish();
+    }
+  }
+
+  /** What those of GONE asked to start in their own task does not start any more. */
+  static void dropStarts(List<ActivityController<? extends Activity>> gone) {
+    current.takeStarts();
+    current.asked.removeIf(ask -> gone.contains(ask.by) && !AppTasks.ownTask(current.app, ask.start.intent));
+  }
+
   /** Honours startActivity() and finish(), which the framework leaves to the system server. */
   /** The activity that last left the top of the stack by finishing: the exit line names it once none is left. */
   private Activity lastFinished;
@@ -2905,14 +2974,15 @@ public class Host {
       DesktopTasks.TaskSlot slot, ActivityInfo info, String className, Intent original, Intent opened,
       String callerPkg) throws Exception {
     ActivityController<? extends Activity> target = null;
-    boolean onTop = true;
+    boolean onTop = true, apart = AppTasks.apart(original, info);
     for (ActivityController<? extends Activity> c : stack) {  // top first
       if (c.get().isFinishing()) continue;
       if ((slot == null || c.get().getPackageName().equals(info.packageName)) && AwayActivity.componentOf(c).equals(className)) {
         target = c;
         break;
       }
-      onTop = false;
+      // (The widgets' home screen has a task of its own on a device, which is over the app's.)
+      if (apart || !c.get().getClass().getName().equals(WidgetScreen.HOME)) onTop = false;
     }
     boolean singleTop = info.launchMode == android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP
         || (original.getFlags() & Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0;
@@ -2924,8 +2994,13 @@ public class Host {
           return true;
         }
       } else if (stack == this.stack && AppTasks.bringsToFront(original, className, info)) {
-        controls.taskToFront();
-        return true;
+        Activity covering = stack.isEmpty() ? null : stack.peek().get();
+        boolean home = covering != null && covering.getClass().getName().equals(WidgetScreen.HOME);
+        if (!home || stack.stream().anyMatch(c -> c.get() != covering && !c.get().isFinishing())) {
+          if (home) covering.finish();  // its task goes behind the app's
+          controls.taskToFront();
+          return true;
+        }  // else the app's own are gone (noHistory), and it starts
       }
     }
     if (target == null) return false;
@@ -2995,11 +3070,11 @@ public class Host {
   }
 
   /** FLAG_ACTIVITY_NO_HISTORY on the intent that started it, or android:noHistory in the manifest. */
-  private boolean noHistory(Activity a) {
+  static boolean noHistory(Activity a) {
     Intent started = a.getIntent();  // null once an app calls setIntent(null)
     if (started != null && (started.getFlags() & Intent.FLAG_ACTIVITY_NO_HISTORY) != 0) return true;
     // A guest's secondary activities are local to its manifest, outside the global PackageManager.
-    if (desktop != null) {
+    if (current != null && current.desktop != null) {
       ActivityInfo info = ReflectionHelpers.getField(a, "mActivityInfo");
       return info != null && (info.flags & ActivityInfo.FLAG_NO_HISTORY) != 0;
     }
@@ -3018,8 +3093,12 @@ public class Host {
 
   /** The next start the app asked for, or null. */
   private Asked nextStart() {
-    for (ApksimResults.Start s : ApksimResults.started()) asked.add(new Asked(s.start(), s.target(), stack.peek()));
+    takeStarts();
     return asked.poll();
+  }
+
+  private void takeStarts() {
+    for (ApksimResults.Start s : ApksimResults.started()) asked.add(new Asked(s.start(), s.target(), stack.peek()));
   }
 
   // The activities another process of the app runs (AwayActivity in the default one, AwayActivities in that one).
@@ -3228,13 +3307,14 @@ public class Host {
       }
       Intent next = start.intent;
       ComponentName c = next.getComponent();
-      ActivityController<? extends Activity> asking = ask.by;
+      ActivityController<? extends Activity> asking = Device.glassesConnected ? Glasses.asking(next, ask.by) : ask.by;
       Activity requester = asking == null ? null : asking.get();
       boolean forResult = requester != null && start.requestCode >= 0;
       ActivityResults.Request request = forResult ? new ActivityResults.Request(asking, next, start.requestCode, ask.target) : null;
       // Delivered by the system for another app (SystemLink): the token its result goes back under.
       int token = next.getIntExtra(SystemLink.TOKEN_EXTRA, 0);
       if (token != 0) next.removeExtra(SystemLink.TOKEN_EXTRA);
+      if (ActivityResults.cancelled(token)) continue;
       if (c == null) {
         android.content.pm.ResolveInfo r = app.getPackageManager().resolveActivity(next, 0);
         if (r != null && r.activityInfo != null) c = new ComponentName(r.activityInfo.packageName, r.activityInfo.name);
@@ -3280,19 +3360,28 @@ public class Host {
         }
         continue;
       }
+      if (Device.glassesConnected && token == 0 && Glasses.takes(next, start.options)) {
+        ActivityController<? extends Activity> made = Glasses.start(c.getClassName(), next, forResult);
+        if (forResult) results.started(made, request);
+        continue;
+      }
       // (One started for another app's result is a new activity: an onNewIntent would lose its token.)
       if (!forResult && token == 0 && deliverToRunning(c.getClassName(), next)) continue;
       Activity under = stack.isEmpty() ? null : stack.peek().get();  // not always the requester: see Asked
       List<ActivityController<? extends Activity>> cleared = clearsTask(next) ? new ArrayList<>(stack) : List.of();
+      boolean full = start.options != null && Device.headset() && start.options.getBoolean(dev.apksim.xr.XrScene.START_FULL_SPACE);
+      if (full) dev.apksim.xr.XrScene.startFull(AppInfo.activityClass(c.getClassName()));
       start(c.getClassName(), next);
+      if (full) dev.apksim.xr.XrScene.started(stack.isEmpty() ? null : stack.peek().get());
       // The task's earlier activities finish (issue 892), and a no-history one (a splash, a sign-in screen) once an
       // opaque start covers it, as a device finishes it on stop: the loops below stop and destroy them.
       Activity top = stack.peek().get();
-      // (The one that asked, too: a see-through one asked for with this one, of no history itself, may be between them.)
+      // (The one that asked, too: a see-through one asked for with this one, of no history itself, may be between them. Not one on
+      // the glasses, which keeps its place there.)
       List<Activity> left = new ArrayList<>();
       if (!top.isFinishing()) {
         if (under != null && under != top && !under.isFinishing() && noHistory(under)) left.add(under);
-        if (requester != null && requester != top && requester != under && !requester.isFinishing() && noHistory(requester)) left.add(requester);
+        if (asking == ask.by && requester != null && requester != top && requester != under && !requester.isFinishing() && noHistory(requester)) left.add(requester);
       }
       boolean leaves = !left.isEmpty();
       // Whether one of another process covers it is known with its picture: it may take another theme as it is made.
@@ -3553,10 +3642,20 @@ public class Host {
     results.finishedAway(done);
   }
 
+  /** Whether one of those that end at the top of STACK was started by the home screen. */
+  private static boolean leadsHome(ActivityResults results, ArrayDeque<ActivityController<? extends Activity>> stack) {
+    for (ActivityController<? extends Activity> c : stack) {
+      if (!c.get().isFinishing()) return false;
+      if (results.fromHome(c)) return true;
+    }
+    return false;
+  }
+
   private void finishActivities(ArrayDeque<ActivityController<? extends Activity>> stack) {
     ActivityResults results = controls.results();
     boolean popped = false;
     boolean forwards = AppProcesses.other();
+    boolean leadsHome = false;  // one of those that end has, whatever ends below it
     while (!stack.isEmpty() && stack.peek().get().isFinishing()) {
       popped = true;
       if (desktop != null) desktop.changed = true;
@@ -3565,7 +3664,7 @@ public class Host {
       if (forwards) answerPaused(results, done);
       String donePkg = done.get().getPackageName();
       ActivityController<? extends Activity> below = stack.peek();
-      if (below != null && !controls.away() && results.returnsTo(done, below.get())) {
+      if (below != null && !leadsHome && !controls.away() && results.returnsTo(done, below.get())) {
         // Android delivers between the caller's onStart and onResume. Its result can depend on resources
         // the child releases in onStop or onDestroy. A translucent child has left the caller started.
         try {
@@ -3590,8 +3689,11 @@ public class Host {
           moveTo(done, 0);  // a clear-task start's old activities may be paused or stopped already
           destroyActivity(done);
         });
+        leadsHome |= results.fromHome(done);
         finishedAway(results, done);
-        if (below != null) arrange(new ArrayList<>(stack), controls.away());
+        if (leadsHome && !controls.away() && (below == null || !below.get().isFinishing())) controls.toHome();
+        // One that ends, too, is over the next: with the home screen to come, that one is not in front in between.
+        if (below != null && !(below.get().isFinishing() && (leadsHome || leadsHome(results, stack)))) arrange(new ArrayList<>(stack), controls.away());
       }
     }
     if (popped && stack.isEmpty()) {
@@ -3602,16 +3704,22 @@ public class Host {
     // An activity below the top that finished (startActivity(next) then finish(), the usual hand-off) is destroyed
     // too, as the system server would. It stayed stopped instead, its window up and its ViewModels alive.
     boolean removed = false;
+    int above = 0;
     for (java.util.Iterator<ActivityController<? extends Activity>> it = stack.iterator(); it.hasNext(); ) {
       ActivityController<? extends Activity> c = it.next();
-      if (c == stack.peek() || !c.get().isFinishing()) continue;
+      if (c == stack.peek() || !c.get().isFinishing()) {
+        above++;
+        continue;
+      }
       it.remove();
       if (forwards) answerPaused(results, c);
       withPkg(c.get().getPackageName(), () -> {
         moveTo(c, 0);  // onStop first: arrange leaves a finishing one as it was (paused, in a hand-off)
         destroyActivity(c);
       });
+      boolean ledHome = results.fromHome(c);
       finishedAway(results, c);
+      if (ledHome) results.homeUnder(new ArrayList<>(stack), above);
       removed = true;
     }
     // What it covered may now show: under a see-through top, the one below it is paused and visible again (it
@@ -3620,6 +3728,7 @@ public class Host {
       arrange(new ArrayList<>(stack), controls.away());
       if (desktop != null) desktop.changed = true;
     }
+    if (Device.glassesConnected) Glasses.update(results);
   }
 
   /** In the other process: DONE's stand-in hears of its end once it is paused, as the caller resumes then, and before its onDestroy, which may end the process. */
@@ -3662,12 +3771,27 @@ public class Host {
    * on a device, where the device's own screens are drawn; behind the still picture nothing is.
    */
   static void windowAdded(View root) {
+    if (Device.glassesConnected && Glasses.owns(root)) {
+      Glasses.added(root);
+      return;
+    }
     Host h = current;
     if (h == null || h.controls == null || !h.controls.homeShown()) return;
     Activity a = TestActivities.activityOf(root);
     if (a == null || !isStopped(a)) return;
     setWindowVisible(a, false);
     ShadowSimWindowManagerImpl.focusTop();
+  }
+
+  /** The phone's home screen, from wherever it is ({@link WidgetSystem}). A widget's settings that are open are left, as with Home. */
+  static void showHome() {
+    current.controls.results().cancelForHome(List.copyOf(current.stack));
+    current.controls.toHome();
+  }
+
+  /** The app in front again. */
+  static void showApp() {
+    current.controls.show();
   }
 
   /** Resolve on the same turn as set-text, with the display size used by ui-tree mcp. */
@@ -3700,6 +3824,11 @@ public class Host {
     } catch (IllegalAccessException e) {
       throw new IllegalStateException(e);
     }
+    if (Device.headset()) {
+      xrFront();
+      added = dev.apksim.xr.XrScene.withPanels(added);
+    }
+    if (Device.glassesConnected) added = Glasses.phone(added);
     return stackSubWindows(added);
   }
 
@@ -3790,7 +3919,7 @@ public class Host {
     Activity activity = c.get();
     c.destroy();
     WindowManagerGlobal wmg = WindowManagerGlobal.getInstance();
-    for (View v : rootViews()) {
+    for (View v : windowsOf(activity)) {
       android.content.Context ctx = v.getContext();
       while (ctx instanceof android.content.ContextWrapper w && ctx != activity) ctx = w.getBaseContext();
       if (ctx != activity) continue;
@@ -3861,7 +3990,7 @@ public class Host {
         boolean down = e.type() == SimWindow.SECOND_DOWN;
         int id = fingerId(e);
         if (touchTarget != null && down != fingers.containsKey(id)) {
-          fingers.put(id, new float[] {e.x(), e.y()});
+          fingers.put(id, onTouchPanel(e.x(), e.y()));
           sendFingers(down ? MotionEvent.ACTION_POINTER_DOWN : MotionEvent.ACTION_POINTER_UP, id, now);
           if (!down) fingers.remove(id);
         }
@@ -3870,12 +3999,17 @@ public class Host {
         downTime = now;
         sendOutsideTouches(rootViews().stream().filter(r -> AwayActivities.is(TestActivities.activityOf(r), (int) e.value())).toList(), 0, e, now);
       }
-      case SimWindow.SECOND_MOVE -> fingers.computeIfPresent(fingerId(e), (id, was) -> new float[] {e.x(), e.y()});
+      case SimWindow.SECOND_MOVE -> fingers.computeIfPresent(fingerId(e), (id, was) -> onTouchPanel(e.x(), e.y()));
       case SimWindow.TOUCH2_CENTRE, SimWindow.TOUCH2_DOWN, SimWindow.TOUCH2_MOVE, SimWindow.TOUCH2_UP -> dispatchTouch2(e, now, missed);
       case SimWindow.WHEEL -> dispatchWheel(e, now, Device.current().watch());
       case SimWindow.ROTARY -> dispatchWheel(e, now, true);
       case SimWindow.BACK -> {
-        if (!dispatchPredictiveBack()) sendKey(KeyEvent.KEYCODE_BACK, 0, now, e.y() == SimWindow.INJECTED ? e.flags() : systemBackFlags());
+        View panel = Device.headset() ? keyTarget(rootViews()) : null;
+        if (!dispatchPredictiveBack()) {
+          // An embedded panel's window has no activity to finish: what its own callback does, in an app without them.
+          if (panel != null && dev.apksim.xr.XrScene.embedded(panel)) Crashes.app(stack.peek().get()::onBackPressed);
+          else sendKey(KeyEvent.KEYCODE_BACK, 0, now, e.y() == SimWindow.INJECTED ? e.flags() : systemBackFlags());
+        }
         if (gridHz() < 120) postInputFrames = 4;
         if (Boolean.getBoolean("apksim.fastTransitions")) fastTransitionMs = 220;
       }
@@ -4153,7 +4287,8 @@ public class Host {
     return topBackCallback(keyTarget(rootViews()));
   }
 
-  private OnBackInvokedCallback topBackCallback(View target) {
+  /** The window's own, or null: an app without predictive back gets the key. */
+  static OnBackInvokedCallback topBackCallback(View target) {
     if (target == null) return null;
     ViewRootImpl root = target.getViewRootImpl();
     if (root == null) return null;
@@ -4163,7 +4298,78 @@ public class Host {
   /** Where the last touch went down, in display pixels (`stats` lastDown): what a window click reached. */
   private String lastDown = "none";
 
+  /** The panel in Full Space that a gesture went down on, whose coordinates its events have. */
+  private dev.apksim.xr.XrScene.Placement touchPanel;
+
+  /** The event at its place on its panel, on a headset in Full Space; the nodes that listen for the pointer hear of it. */
+  private SimWindow.Event onPanel(SimWindow.Event e) {
+    int action = e.type() == SimWindow.DOWN ? MotionEvent.ACTION_DOWN : e.type() == SimWindow.UP ? MotionEvent.ACTION_UP
+        : e.type() == SimWindow.CANCEL ? MotionEvent.ACTION_CANCEL : MotionEvent.ACTION_MOVE;
+    if (e.type() == SimWindow.DOWN) touchPanel = dev.apksim.xr.XrScene.at(rootViews(), this::position, e.x(), e.y());
+    if (e.type() == SimWindow.DOWN && (touchPanel != null || !dev.apksim.xr.XrScene.spatial())) {
+      List<View> roots = rootViews();
+      xrFocus(touchPanel == null ? roots : dev.apksim.xr.XrScene.on(touchPanel, roots), roots);
+    }
+    dev.apksim.xr.XrScene.pointer(action, e.x(), e.y(), touchPanel);
+    if (touchPanel == null) return e;
+    float[] at = dev.apksim.xr.XrScene.onPanel(touchPanel, e.x(), e.y());
+    return new SimWindow.Event(e.type(), at[0], at[1], e.value());
+  }
+
+  /** {@link #rootViews}, for the headset's own classes. */
+  public static List<View> xrWindows() {
+    return rootViews();
+  }
+
+  /** The top window of a headset's panel has the focus, and no other: not one out of sight either, which would have it still when seen again. */
+  public static void xrFocus(List<View> panel, List<View> roots) {
+    View focus = focusableWindow(panel, 0);
+    if (focus != null) ShadowSimWindowManagerImpl.focus(focus, dev.apksim.xr.XrScene.withHidden(roots));
+  }
+
+  /** Tells the headset's scene which activity is in front. */
+  public static void xrFront() {
+    Host h = current;
+    dev.apksim.xr.XrScene.front(h == null || h.stack.isEmpty() ? null : h.stack.peek().get());
+  }
+
+  /** The headset's space looks otherwise: the loop, which may sleep, draws it. */
+  public static void xrChanged() {
+    wake();
+  }
+
+  /** Whether the view is on the display of AI glasses, which the phone's frames do not draw. */
+  public static boolean onGlasses(View view) {
+    return Device.glassesConnected && Glasses.owns(view.getRootView());
+  }
+
+  /** {@link Device#headset}, for the headset's own classes. */
+  public static boolean headset() {
+    return Device.headset();
+  }
+
+  /** `setMainWindowSize` of a headset's front activity: its window's size, not the display's. */
+  public static void xrWindow(Activity activity, int width, int height) {
+    activity.getWindow().setLayout(width, height);
+  }
+
+  /** A file of the simulated device's, beside the app's data; null without a data slot. */
+  public static Path deviceFile(String name) {
+    Path dir = SlotDevice.currentDir();
+    return dir == null ? null : dir.resolve(name);
+  }
+
   private void dispatchTouch(SimWindow.Event e, long now, List<Due> missed) {
+    if (Device.headset()) {
+      missed = missed.stream().map(m -> new Due(onPanel(m.event()), m.at())).toList();
+      e = onPanel(e);
+      if (e.type() == SimWindow.DOWN && touchPanel == null && dev.apksim.xr.XrScene.spatial()) {
+        touchTarget = null;  // the room: no window's
+        return;
+      }
+    } else {
+      touchPanel = null;
+    }
     if (e.type() == SimWindow.DOWN) TouchMode.set(true);  // a touch on the screen enters touch mode, as on a device
     // Three-button navigation: the bar's window takes the touches that go down on it, as SystemUI's does.
     String button = SystemBars.buttonTouch(e.type(), e.x(), e.y(), w, h);
@@ -4187,6 +4393,7 @@ public class Host {
       lastDown = Math.round(e.x()) + "," + Math.round(e.y());
       List<View> roots = rootViews();
       touchTarget = null;
+      if (touchPanel != null) roots = dev.apksim.xr.XrScene.on(touchPanel, roots);
       for (int i = roots.size() - 1; i >= 0 && touchTarget == null; i--) {
         if (!isUntouchable(roots.get(i))) touchTarget = roots.get(i);  // the fallback: the topmost window that takes touches
       }
@@ -4349,7 +4556,7 @@ public class Host {
       dispatchTouch(new SimWindow.Event(SimWindow.DOWN, x1, y1, 0), now, List.of());
       if (touchTarget != null) {
         View target = touchTarget;
-        MotionEvent m = twoFingers(MotionEvent.ACTION_POINTER_DOWN, now, x1, y1, x2, y2);
+        MotionEvent m = twoFingersAt(MotionEvent.ACTION_POINTER_DOWN, now, x1, y1, x2, y2);
         try {
           withPkg(packageOfView(target), () -> target.dispatchTouchEvent(m));
         } finally {
@@ -4359,12 +4566,13 @@ public class Host {
     } else if (touchTarget != null && e.type() == SimWindow.TOUCH2_MOVE) {
       // The missed moves first, as its history (dispatchTouch).
       Due own = new Due(e, now), first = missed.isEmpty() ? own : missed.get(0);
-      MotionEvent m = twoFingers(MotionEvent.ACTION_MOVE, first.at(), first.event().x(), first.event().y(),
+      MotionEvent m = twoFingersAt(MotionEvent.ACTION_MOVE, first.at(), first.event().x(), first.event().y(),
           secondX(first.event().x()), secondY(first.event().y()));
       for (int i = 1; i <= missed.size(); i++) {
         Due s = i < missed.size() ? missed.get(i) : own;
-        float x = s.event().x() - touchDx, y = s.event().y() - touchDy;
-        m.addBatch(s.at(), pairCoords(x, y, secondX(s.event().x()) - touchDx, secondY(s.event().y()) - touchDy), 0);
+        float[] one = onTouchPanel(s.event().x(), s.event().y());
+        float[] two = onTouchPanel(secondX(s.event().x()), secondY(s.event().y()));
+        m.addBatch(s.at(), pairCoords(one[0] - touchDx, one[1] - touchDy, two[0] - touchDx, two[1] - touchDy), 0);
       }
       View target = touchTarget;
       try {
@@ -4374,7 +4582,7 @@ public class Host {
       }
     } else if (touchTarget != null) {
       View target = touchTarget;
-      MotionEvent m = twoFingers(MotionEvent.ACTION_POINTER_UP, now, x1, y1, x2, y2);
+      MotionEvent m = twoFingersAt(MotionEvent.ACTION_POINTER_UP, now, x1, y1, x2, y2);
       try {
         withPkg(packageOfView(target), () -> target.dispatchTouchEvent(m));
       } finally {
@@ -4382,6 +4590,16 @@ public class Host {
       }
       dispatchTouch(new SimWindow.Event(SimWindow.UP, x1, y1, 0), now, List.of());
     }
+  }
+
+  /** Two fingers at places on the screen, which on a headset are on the panel the first went down on. */
+  private MotionEvent twoFingersAt(int action, long now, float x1, float y1, float x2, float y2) {
+    float[] a = onTouchPanel(x1, y1), b = onTouchPanel(x2, y2);
+    return twoFingers(action, now, a[0], a[1], b[0], b[1]);
+  }
+
+  private float[] onTouchPanel(float x, float y) {
+    return touchPanel == null ? new float[] {x, y} : dev.apksim.xr.XrScene.onPanel(touchPanel, x, y);
   }
 
   /** Where the second finger is with the first at x: as far from it as it went down, or on the other side of the centre. */
@@ -4550,7 +4768,7 @@ public class Host {
   }
 
   /** KeyDelivery, as the package whose window ROOT is (the Mac shell's desktop has several). */
-  private static void deliverKey(View root, KeyEvent k) {
+  static void deliverKey(View root, KeyEvent k) {
     withPkgStatic(packageOfView(root), () -> KeyDelivery.deliver(root, k));
   }
 
@@ -4561,6 +4779,9 @@ public class Host {
    * focus is not used: in a snapshot run the activity's window keeps it while a dialog is on top. Null when none qualifies.
    */
   static View keyTarget(List<View> roots) {
+    if (Device.headset() && dev.apksim.xr.XrScene.spatial()) {  // panels are side by side: the one touched last (onPanel)
+      for (View r : roots) if (ShadowSimWindowManagerImpl.hasFocus(r)) return r;
+    }
     return focusableWindow(roots, 0);
   }
 
@@ -4797,6 +5018,7 @@ public class Host {
    * A window its traversal recorded ({@link #recordIfRunning}) still needs the frame that shows it, dirty or not.
    */
   private boolean needsFrame(List<View> roots) {
+    if (Device.headset() && dev.apksim.xr.XrScene.needsFrame()) return true;
     int n = 0;
     for (View r : roots) {
       if (!HwRenderer.drawn(r)) continue;
@@ -4823,6 +5045,10 @@ public class Host {
   static void recordIfRunning(View root) {
     Host h = current;
     if (h == null || h.controls == null || root == null || !Looper.getMainLooper().isCurrentThread()) return;
+    if (Device.glassesConnected && Glasses.owns(root)) {
+      if (root.isDirty() && HwRenderer.drawn(root)) Glasses.drawn(root, h.hw);
+      return;
+    }
     if (h.controls.hidden() || !root.isDirty() || !HwRenderer.drawn(root)) return;
     long start = System.nanoTime();
     withPkgStatic(packageOfView(root), () -> {
@@ -4858,6 +5084,8 @@ public class Host {
 
   /** Where a window of this size goes: its gravity and offsets on the display. */
   private int[] position(View root, int rw, int rh) {
+    if (Device.headset() && dev.apksim.xr.XrScene.panel(root)) return new int[2];
+    if (Device.glassesConnected && Glasses.owns(root)) return Glasses.position(root, rw, rh);
     int x = 0;
     int y = 0;
     if (root.getLayoutParams() instanceof WindowManager.LayoutParams appLp) {
@@ -4978,7 +5206,8 @@ public class Host {
   private boolean deferRaster() {
     return !firstFrame && Boolean.getBoolean("apksim.lazyRaster") && !MjpegRecorder.recording()
         && !SimWindow.displayAvailable() && !FrameStream.active() && !FlightRecorder.screen
-        && !SharedSurface.active() && !SharedFrames.active();
+        && !SharedSurface.active() && !SharedFrames.active()
+        && !(Device.headset() && (dev.apksim.xr.XrScene.spatial() || dev.apksim.xr.XrScene.needsFrame()));  // the room is drawn with the frame
   }
 
   /** The same for a producer of pictures on its own thread (EglWindow), which then need not read each one. False without a Host (a test run). */
@@ -5552,6 +5781,10 @@ public class Host {
       case "back" -> pendingScript.add(new SimWindow.Event(SimWindow.BACK, 0, 0, 0));
       case "backgesture" -> {
         return backGesture(a);
+      }
+      // glasses [...]: AI glasses connected to the phone, their touchpad, and what is on their display (Glasses.USAGE).
+      case "glasses" -> {
+        return Glasses.command(app, hw, controls.results(), a);
       }
       case "pinch" -> {
         // pinch CX CY FROM TO [ms]: two fingers FROM px apart, moving to TO px apart around CX,CY (zoom in: TO > FROM).

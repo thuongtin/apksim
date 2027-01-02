@@ -8,6 +8,16 @@ code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's i
 `apksim os` uses `native/shell.m`. With `--window background` it orders the window behind the active one
 as an accessory app. `APKSIM_STANDBY=0` skips the shell's pool as well as the launcher's standby handoff.
 
+With `os --engine art` the shell skips the default standby pool and supplies the other APKs
+on the command line. No dynamic `system peer`, `appicon` output file or notification watch.
+ART's Control accepts `surfacewatch` after authentication. SharedSurface takes the engine's
+redraw callback for first attach and back pressure. ScreenStream copies the guest image into
+a reusable direct BGRA buffer only while watched and visible. Home and an empty stack leave
+the shell's last frame intact. `sysbars` supplies contrast and hidden state. The shell's
+`--size` is in pixels, hence `px@320dpi` on the child's command line. Checked without a
+window through surfaceclient.m on both engines, including a peer started without an activity.
+Task switching, input and presentation in the actual Mac window have not been checked on ART.
+
 With `os --shared-jvm TRUSTED_DIR` the shell has one ShellApp named Workspace and one surface feed.
 The three-pane icon, slot, card and open/close operations belong to the whole group. The launcher
 starts Workspace.apk headless with desktop.jar and one to five peer manifests. The single ASCII digit
@@ -167,6 +177,14 @@ middle of a drag, rotation, folding and a window of another shape (`window WxH f
 `--window-cascade N` opens the window N steps right and down (36, 28 points) from a fifth of the screen in
 (`cascadeOrigin`), starting over at the bottom and the right. `apksim instance` gives each open instance the lowest N that is free
 (`take_place`). The first ones began at the left edge, where an app that keeps a sidebar there pushed them all to one x.
+In a default-engine window with `--control`, the Device menu shows whether control is shared,
+claimed by automation, held by a remote user or reserved for this Mac. Take Control and
+Return to Shared Control signal `Host` through `SimWindow.nativeInputControl` and wake the
+input thread. Ordinary menu events wait behind scripted input, so a takeover has its own
+pending request. Host processes it before selecting the next key or touch. The menu changes
+once Host has processed the handoff. The control channel's write gate and limits are described
+in [Shared control and agent feedback](control-commands.md#shared-control-and-agent-feedback).
+
 Menus as in the iOS Simulator: File (Save Screen Cmd+S, Save Screen with Skin Cmd+Opt+S, Record Screen Cmd+R, Save Replay Cmd+Shift+S: the flight recorder), Device (Device Type > Phone/Foldable/
 Tablet/Desktop/TV Cmd+Shift+1-5, Pixel 10 Pro Fold Cmd+Shift+6, the Galaxy S25/S25+/S25 Ultra/A56, Z Fold7/Flip7/TriFold
 Cmd+Shift+7-9, Skin > None and the stored skins (menu tags from `SimWindow.TAG_SKIN_FIRST`), Back, Home Cmd+Shift+H, Lock
@@ -531,7 +549,7 @@ boot read none. `--location LAT,LNG` is new for it: `-Dapksim.location` (whiteli
 (host.md "Rules"). Checked by `scripts/device-profile-json-check.py` (converter cases, then headless launches: a profile, the
 env and file defaults, the command line beating them, `wear` round, `auto` in car mode with the automotive feature; the
 last needs `adb`). Not done: Skin kinds and the serve device menu know `wear` and `auto` as device names only, not as a
-skin's `kind`; `auto` has no car services (no `CarService`, vehicle properties, car app library), its bars are not
+skin's `kind`; `auto` has no car services (no `CarService`, vehicle properties; a Car App Library app's host is `car show`, car-apps.md), its bars are not
 Automotive's, and it keeps a phone's sensors.
 
 Review notes for the above: serve's own instances get `APKSIM_DEVICE_PROFILE=` (empty) from `Serve.instanceEnvironment`, so

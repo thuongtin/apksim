@@ -14,7 +14,7 @@ from zipfile import ZipFile
 
 from png_pixels import read_png
 from throughput import processes, tree
-from shared_jvm import android_sdk, fixture_apk, local_jdk, plugin, pressure, prepare, prepare_apps
+from shared_jvm import android_sdk, cross_apks, fixture_apk, local_jdk, plugin, pressure, prepare, prepare_apps
 
 ROOT = Path(__file__).resolve().parents[1]
 helpers = runpy.run_path(str(ROOT / "scripts/headless-os-check.py"))
@@ -523,30 +523,7 @@ def activity_stacks(folder):
 
 
 def cross_app(folder):
-    fixture_apk(folder, local_jdk(), "crossapp")
-    aapt, android = android_sdk()
-    template = (ROOT / "scripts/shared-jvm/crossapp/AndroidManifest.xml").read_text()
-    specs = [
-        ("dev.apksim.crossalpha", "Alpha", "ALPHA"),
-        ("dev.apksim.crossbeta", "Beta", "BETA"),
-        ("dev.apksim.crossgamma", "Gamma", "GAMMA"),
-    ]
-    packages = [pkg for pkg, _, _ in specs]
-    apks = [folder / "crossapp.apk"]
-    for pkg, label, suffix in specs[1:]:
-        manifest = folder / f"{pkg}.xml"
-        manifest.write_text(
-            template
-            .replace("dev.apksim.crossalpha", pkg)
-            .replace('android:label="Alpha"', f'android:label="{label}"')
-            .replace("_ALPHA", f"_{suffix}")
-        )
-        apk = folder / f"{pkg}.apk"
-        subprocess.run([aapt, "link", "-I", android, "--manifest", manifest, "-o", apk],
-                       check=True, timeout=10)
-        with ZipFile(apk, "a") as out:
-            out.write(folder / "crossapp/classes.dex", "classes.dex")
-        apks.append(apk)
+    packages, apks = cross_apks(folder)
     workspace = folder / "crossapp desktop"
     prepare_apps(workspace, apks)
     roots = ("alpha ready", "beta ready", "gamma ready")
@@ -1316,6 +1293,12 @@ def isolation_check(folder):
             assert m, (short, nodes)
             uids[short] = int(m[1])
         assert len(set(uids.values())) == 3 and all(10000 <= u <= 19999 for u in uids.values()), uids
+
+        # MIME groups are each app's own: alpha, refreshed after the others set theirs, still reads what it set.
+        for short in ("alpha", "beta", "gamma"):
+            # `nodes` writes a text's brackets as braces.
+            want = f"mime-{short}={{text/{short}}}{{text/own-{short}}} {short} ready"
+            assert want in nodes, (short, nodes)
 
         # A guest recreates itself: a new instance with the saved state, still under its own Application.
         # Then dark mode reaches every window, and each app hears of it in its own resources.

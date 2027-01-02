@@ -139,6 +139,8 @@ extension DeviceProfile.Form {
         case .tv: "tv"
         case .watch: "applewatch"
         case .car: "car"
+        case .headset: "visionpro"
+        case .glasses: "eyeglasses"
         }
     }
 }

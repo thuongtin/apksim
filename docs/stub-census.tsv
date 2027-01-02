@@ -1313,11 +1313,11 @@ android.graphics.fonts.FontFamily$Builder	nInitBuilder	()J	native-runtime	intern
 android.graphics.fonts.FontFileUtil	nGetFontPostScriptName	(Ljava/nio/ByteBuffer;I)Ljava/lang/String;	native-runtime	internal
 android.graphics.fonts.FontFileUtil	nGetFontRevision	(Ljava/nio/ByteBuffer;I)J	native-runtime	internal
 android.graphics.fonts.FontFileUtil	nIsPostScriptType1Font	(Ljava/nio/ByteBuffer;I)I	native-runtime	internal
-android.graphics.pdf.PdfDocument	nativeClose	(J)V	unshadowed	internal
-android.graphics.pdf.PdfDocument	nativeCreateDocument	()J	unshadowed	internal
-android.graphics.pdf.PdfDocument	nativeFinishPage	(J)V	unshadowed	internal
-android.graphics.pdf.PdfDocument	nativeStartPage	(JIIIIII)J	unshadowed	internal
-android.graphics.pdf.PdfDocument	nativeWriteTo	(JLjava/io/OutputStream;[B)V	unshadowed	internal
+android.graphics.pdf.PdfDocument	nativeClose	(J)V	shadowed-by dev.apksim.ShadowSimPdfWriter	internal
+android.graphics.pdf.PdfDocument	nativeCreateDocument	()J	shadowed-by dev.apksim.ShadowSimPdfWriter	internal
+android.graphics.pdf.PdfDocument	nativeFinishPage	(J)V	shadowed-by dev.apksim.ShadowSimPdfWriter	internal
+android.graphics.pdf.PdfDocument	nativeStartPage	(JIIIIII)J	shadowed-by dev.apksim.ShadowSimPdfWriter	internal
+android.graphics.pdf.PdfDocument	nativeWriteTo	(JLjava/io/OutputStream;[B)V	shadowed-by dev.apksim.ShadowSimPdfWriter	internal
 android.graphics.pdf.PdfDocumentProxy	addPageAnnotation	(ILandroid/graphics/pdf/component/PdfAnnotation;)I	unshadowed	public
 android.graphics.pdf.PdfDocumentProxy	addPageObject	(ILandroid/graphics/pdf/component/PdfPageObject;)I	unshadowed	public
 android.graphics.pdf.PdfDocumentProxy	clickOnPage	(III)Ljava/util/List;	unshadowed	public
@@ -1412,7 +1412,7 @@ android.hardware.Camera	_stopFaceDetection	()V	unshadowed	internal
 android.hardware.Camera	_stopPreview	()V	unshadowed	internal
 android.hardware.Camera	enableFocusMoveCallback	(I)V	unshadowed	internal
 android.hardware.Camera	getAudioRestriction	()I	unshadowed	public
-android.hardware.Camera	lock	()V	unshadowed	public
+android.hardware.Camera	lock	()V	shadowed-by dev.apksim.camera.ShadowSimLegacyCamera	public
 android.hardware.Camera	native_autoFocus	()V	unshadowed	internal
 android.hardware.Camera	native_cancelAutoFocus	()V	unshadowed	internal
 android.hardware.Camera	native_getParameters	()Ljava/lang/String;	unshadowed	internal
@@ -1420,14 +1420,14 @@ android.hardware.Camera	native_release	()V	unshadowed	internal
 android.hardware.Camera	native_setParameters	(Ljava/lang/String;)V	unshadowed	internal
 android.hardware.Camera	native_setup	(Ljava/lang/Object;ILandroid/content/res/CameraCompatibilityInfo;ZLandroid/os/Parcel;I)I	unshadowed	internal
 android.hardware.Camera	native_takePicture	(I)V	unshadowed	internal
-android.hardware.Camera	previewEnabled	()Z	unshadowed	public
+android.hardware.Camera	previewEnabled	()Z	shadowed-by dev.apksim.camera.ShadowSimLegacyCamera	public
 android.hardware.Camera	reconnect	()V	shadowed-by dev.apksim.camera.ShadowSimLegacyCamera	public
 android.hardware.Camera	setAudioRestriction	(I)V	unshadowed	public
 android.hardware.Camera	setDisplayOrientation	(I)V	shadowed-by dev.apksim.camera.ShadowSimLegacyCamera	public
 android.hardware.Camera	setHasPreviewCallback	(ZZ)V	unshadowed	internal
 android.hardware.Camera	setPreviewCallbackSurface	(Landroid/view/Surface;)V	unshadowed	internal
-android.hardware.Camera	setPreviewSurface	(Landroid/view/Surface;)V	unshadowed	public
-android.hardware.Camera	setPreviewTexture	(Landroid/graphics/SurfaceTexture;)V	unshadowed	public
+android.hardware.Camera	setPreviewSurface	(Landroid/view/Surface;)V	shadowed-by dev.apksim.camera.ShadowSimLegacyCamera	public
+android.hardware.Camera	setPreviewTexture	(Landroid/graphics/SurfaceTexture;)V	shadowed-by dev.apksim.camera.ShadowSimLegacyCamera	public
 android.hardware.Camera	startPreview	()V	shadowed-by dev.apksim.camera.ShadowSimLegacyCamera	public
 android.hardware.Camera	startSmoothZoom	(I)V	unshadowed	public
 android.hardware.Camera	stopSmoothZoom	()V	unshadowed	public
@@ -2104,7 +2104,7 @@ android.media.MediaRecorder	getMaxAmplitude	()I	shadowed-by dev.apksim.ShadowKno
 android.media.MediaRecorder	getSurface	()Landroid/view/Surface;	shadowed-by dev.apksim.ShadowKnownGaps$ShadowAnnouncedMediaRecorder	public
 android.media.MediaRecorder	isPrivacySensitive	()Z	shadowed-by dev.apksim.ShadowKnownGaps$ShadowAnnouncedMediaRecorder	public
 android.media.MediaRecorder	native_enableDeviceCallback	(Z)V	unshadowed	internal
-android.media.MediaRecorder	native_finalize	()V	unshadowed	internal
+android.media.MediaRecorder	native_finalize	()V	shadowed-by dev.apksim.ShadowKnownGaps$ShadowAnnouncedMediaRecorder	internal
 android.media.MediaRecorder	native_getActiveMicrophones	(Ljava/util/ArrayList;)I	unshadowed	internal
 android.media.MediaRecorder	native_getMetrics	()Landroid/os/PersistableBundle;	unshadowed	internal
 android.media.MediaRecorder	native_getPortId	()I	unshadowed	internal

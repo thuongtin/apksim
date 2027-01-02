@@ -4,6 +4,12 @@ Agent reference notes, moved out of AGENTS.md so they are read only when needed.
 code comment cites as `AGENTS.md "Name"` is in one of these files: AGENTS.md's index says which.
 
 ## Releases (Homebrew, install.sh)
+`install.sh` and `apksim use` fetch SHA256SUMS first, then the `.tar.xz` if it lists one, else the
+`.tar.gz` ("Two archives" below). Check the archive before extracting even on an
+offline mirror. `scripts/first-use-check.py` runs the installer against a local mirror with
+both files, each missing in turn, and a wrong checksum, for a release of each kind. For the measured download and action times
+see [installation](../../website/docs/installation.md#measure-time-to-the-first-successful-tap).
+
 The Mac package and both Linux images ship `scripts/throughput.py` beside `instrument.py` so an app can
 measure its own suites without a checkout. The release checks run `--machine` from the package and the
 images. The manual throughput workflow uses the image's own copy.
@@ -98,6 +104,24 @@ A snapshot run's state folder is inside the real one (`scripts/snapshot.py`, `-D
 the inner folder, wherever the real one is, and no option reopens `instances`, `app.aot`, `testapp-*`, training's files,
 `cache/cds` or `cache/maestro-classes` there. So the flight recorder's `secrets` and the screenshots folder, both found
 beside the outer `cache/`, cannot be written from such a run.
+
+### Two archives
+
+A Mac release after 0.112.0 has the same tree twice: `apksim-VERSION-macos-arm64.tar.xz`, which Homebrew, `install.sh` and
+`apksim use` download, and `.tar.gz`, the only name that `apksim use` and the beam page's version switch of 0.112.0 and older ask
+for. Drop the `.tar.gz` once those need not reach new releases (`use.sh --check` takes either).
+- **Why it is smaller.** Most of a release is jars, and deflated jars do not compress again. `scripts/store-jars.py` (from
+  `package-release.sh`, once all jars are in place) stores their entries uncompressed, and xz then sees the classes. Measured on
+  0.112.0's files: 352 MB as released, 311 MB with xz alone, 308 MB with stored jars and gzip, 206 MB with both (xz -9; 222 MB with -6).
+- **What it costs.** The installed folder is 757 MB instead of 524, and macOS's tar takes ~9 s to unpack the xz against 1.2 s, so above
+  roughly 150 Mbit/s an install takes as long as before. Launches of the test app were as fast, with and without the startup cache
+  (1.06-1.42 s against 1.05-1.42 s; 1.44-1.46 s against 1.49-1.53 s), on few runs each and a busy Mac.
+- **Where it is made.** Only `notarize-release.sh`'s `repack` writes the `.tar.xz`, from the tree it has just signed: candidates,
+  `promote-release.py` and the `package` job keep the `.tar.gz` alone. `--verify` compares the two archives' entries and bytes and
+  runs the rest of its checks on the `.tar.xz`; `--tickets` needs that one only. xz -9 took ~4.5 min of CPU on the owner's Mac.
+- Unpack with `/usr/bin/tar`: macOS's reads xz by itself, a GNU tar on PATH needs an `xz` command.
+- Not done: the Linux tarballs and images, and downloading parts after the install. The parts a default launch of the test app
+  does not read (`art.jar`, the CJK font, the JDK's `ct.sym`) are ~34 MB of the xz together, and each would need a way to work offline.
 
 ### The JVM client
 
@@ -220,10 +244,10 @@ but failed signing Conscrypt with “The specified item could not be found in th
 chain lookup uses the search list even with an explicit identity. Only the signing step receives those secrets. Missing credentials or a rejected submission stop the tag.
 
 `scripts/notarize-release.sh VERSION dist` checks the hashes of its three files, unpacks the promoted or rebuilt tarball, signs
-and submits it, then repacks it and updates SHA256SUMS. A fresh step runs the same script with `--verify` to
-check the final archive, including all tickets, and launch the test APK headlessly through a symlink with quarantine
+and submits it, then repacks it as the two archives and updates SHA256SUMS. A fresh step runs the same script with `--verify` to
+check the final archives, including all tickets, and launch the test APK headlessly through a symlink with quarantine
 and a read-only installation, then `--check-java signed`. Only `notarized-dist` feeds either draft job. The tap uses `--tickets` on the
-published download without the test APK and the JVM client. PRs, main builds and manual dry runs have no signing step;
+published download (the `.tar.xz`) without the other files. PRs, main builds and manual dry runs have no signing step;
 the `package` job signs a copy ad hoc and tests that (above), and runs `--check-java ad-hoc`, so a missing entitlement fails before a tag.
 
 ### Releases from candidates
@@ -282,6 +306,16 @@ started at the merge, let alone its legs, can be much faster; a build started *b
   tags are `apksim-candidate:ARCH-release`, as main's could move between the push and the reading of the digest.
   `release-gate.py` takes a tag on `main` or on its version's branch, so the branch stays until the release is
   published and in the tap. The branch has no required checks: what guards the release is the tag's own full run.
+  - **ci.yml runs on the branch before the tag** (`gh workflow run ci.yml --ref release/X.Y.Z`), since a tag needs jobs that no
+    pull request waits for. `release-gate.py vX.Y.Z SHA --before-tag` asks for that run's success at SHA, or at a commit that
+    only `INERT` paths follow, with every job of the tag's list but `visual-diff` (it compares with main, and a manual run has
+    none). `scripts/hooks/pre-push` runs it for a version tag; `APKSIM_TAG_UNCHECKED=1` passes over it. The tag's own run is
+    still needed in full. Why: `mac-native` had failed in each of main's runs for seven hours when 0.112.0 was tagged, the last
+    time 13 minutes before, in the very test that then failed on the tag. Nobody had looked, as `main-triage.py` took the job for
+    advisory (it no longer does), and the public tag was moved. In the
+    last days of December 2026 about one finished `mac-native` in three failed on main and on tags, by at least seven different
+    faults, several of them checks that a slow Mac was too late for. A docs commit can still fail the tag's quick checks that
+    read docs: the release skill runs `known-gaps-check.py --static` by hand and leaves `docs/stub-census*` alone.
   - `package` goes to the self-hosted Mac (`PACKAGE_RUNNER`) and `apks` to the Linux machine (`LINUX_RUNNER`), and the
     tag's `startup-gate` to the Mac (`STARTUP_GATE_RUNNER`) and its `minified`, `instrument-checks` and `quick-checks` to
     the Linux machine. Another attempt of each uses GitHub's.
@@ -421,7 +455,7 @@ after publishing, from the tagged images, and adds each with a `.sha256` of its 
 software, so it can only read, and holds no token while it does. `add` can write to the release, and runs nothing of the
 tarballs or the repository. Both architectures are added, or neither: signing, the draft and the images'
 tags stay as they are, and a tarball that fails holds up no release. So for some minutes a new release has none, and
-`SHA256SUMS` does not list them (`startup-gate.yml` checks every line of it). `release-local.sh`'s `release_state` leaves
+`SHA256SUMS` does not list them (`startup-gate.yml` checks every line of it but the `.tar.xz`'s). `release-local.sh`'s `release_state` leaves
 them out, as `tap` counts a release's files. WebView needs WebKitGTK and Xvfb from the host; without them pages stay
 blank, and the log says so. The launcher drops `DISPLAY` and `WAYLAND_DISPLAY` for a packaged release: `webview_linux.c` starts
 an Xvfb of its own only without a display, and would otherwise open windows and click on the user's.

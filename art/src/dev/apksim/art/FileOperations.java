@@ -1,7 +1,6 @@
 package dev.apksim.art;
 
 import dev.apksim.art.Vm.Obj;
-import java.nio.file.Path;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -21,7 +20,7 @@ final class FileOperations {
         Obj source = (Obj) Beans.value(request, "source", "Ljava/lang/Object;");
         Obj target = (Obj) Beans.value(request, "target", "Ljava/lang/Object;");
         Object file = source == null ? null : Beans.value(source, "file", "Ljava/io/File;");
-        Path from = file == null ? null : Path.of((String) vm.call(file, "getPath", "()Ljava/lang/String;")).normalize();
+        var from = file == null ? null : vm.nio.path((String) vm.call(file, "getPath", "()Ljava/lang/String;")).normalize();
         String pkg = vm.framework.context.pkg;
         if (from == null || !from.startsWith(GuestFiles.dataDir(pkg, false)) && !from.startsWith(GuestFiles.dataDir(pkg, true))) return Beans.make(vm, ENQUEUED, "errorCode", 3);
         if (target == null) return Beans.make(vm, ENQUEUED, "errorCode", 4);

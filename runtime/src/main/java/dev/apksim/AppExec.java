@@ -50,8 +50,8 @@ public final class AppExec {
 
   /** Programs that answer. */
   private static final Set<String> PROGRAMS = Set.of("cat", "chmod", "date", "df", "echo", "env", "false", "getprop", "grep",
-      "hostname", "id", "log", "logcat", "ls", "mkdir", "pidof", "ping", "pm", "ps", "pwd", "rm", "settings", "sh", "sleep",
-      "touch", "true", "uname", "which", "whoami");
+      "hostname", "id", "log", "logcat", "ls", "mkdir", "nice", "pidof", "ping", "pm", "printenv", "ps", "pwd", "rm",
+      "settings", "sh", "sleep", "touch", "true", "uname", "which", "whoami");
 
   /** Programs a device has that need the shell's or root's rights: they start and are refused. */
   private static final Set<String> REFUSED = Set.of("am", "atrace", "cmd", "dumpsys", "input", "monkey", "perfetto",
@@ -127,8 +127,7 @@ public final class AppExec {
   /** What a device gives every app's process. */
   private static Map<String, String> deviceEnvironment() {
     Map<String, String> env = new LinkedHashMap<>();
-    env.put("PATH", "/product/bin:/apex/com.android.runtime/bin:/apex/com.android.art/bin:/system_ext/bin:/system/bin"
-        + ":/system/xbin:/odm/bin:/vendor/bin:/vendor/xbin");
+    env.put("PATH", OsEnv.PATH);
     env.put("ANDROID_BOOTLOGO", "1");
     env.put("ANDROID_ROOT", "/system");
     env.put("ANDROID_ASSETS", "/system/app");
@@ -150,13 +149,9 @@ public final class AppExec {
       if (!value.equals(now.get(name))) own.add(name);
     });
     now.keySet().stream().filter(name -> !initial.containsKey(name)).forEach(own::add);
-    // The Mac's PATH, unless the launch passed one (--env): that one is the programs' as written.
-    String inherited = OsEnv.given().contains("PATH") ? null : initial.get("PATH");
     for (String name : own) {
       String value = now.get(name);
       if (value == null) env.remove(name);
-      // A PATH built on the one the app started with is built on the device's.
-      else if (name.equals("PATH") && inherited != null && !inherited.isEmpty()) env.put(name, value.replace(inherited, env.getOrDefault(name, "")));
       else env.put(name, value);
     }
     return env;
@@ -383,7 +378,7 @@ public final class AppExec {
       case "sleep", "ping" -> true;
       case "logcat" -> !AdbShell.logcatEnds(args);
       // Its input has no end of its own, and a file of any size goes through the pipe as the reader takes it.
-      case "cat", "grep", "env" -> true;
+      case "cat", "grep", "env", "nice" -> true;
       case "sh" -> {
         int c = args.indexOf("-c");
         if (c < 0 || c + 1 >= args.size()) yield true;
@@ -572,6 +567,12 @@ public final class AppExec {
         }
         case "env" -> {
           return AppPrograms.env(this, args);
+        }
+        case "printenv" -> {
+          return AppPrograms.printenv(this, args);
+        }
+        case "nice" -> {
+          return AppPrograms.nice(this, args);
         }
         case "grep" -> {
           return AppPrograms.grep(this, args);

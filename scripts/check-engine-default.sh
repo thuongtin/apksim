@@ -71,12 +71,21 @@ for opt in '--ez key true' '--webview offline' '--allow-native' '--translate-arm
   # shellcheck disable=SC2086
   refused "$opt without --engine art" "--engine art" -- $opt "$T/app.apk"
 done
-for sub in instance serve os; do
+for sub in instance; do
   refused "apksim $sub --engine art" "not supported by the droidsim engine or the art engine" -- "$sub" --engine art x "$T/app.apk"
   has "apksim $sub --engine art says where --engine goes" "$(run -- "$sub" --engine art x "$T/app.apk")" \
     "--engine goes with a plain launch: apksim --engine droidsim APP.apk, or --engine art"
 done
-refused "a beamed instance with --engine art" "always runs in apksim" APKSIM_BEAM_SANDBOX=1 -- --engine art "$T/app.apk"
+# serve, os and beam take --engine art from their own command line (docs/serve.md, docs/beam.md): never droidsim, and
+# never from a saved default.
+refused "apksim serve --engine droidsim" "not supported by the droidsim engine" -- serve --engine droidsim "$T/app.apk"
+refused "apksim os --engine droidsim" "not supported by the droidsim engine" -- os --engine droidsim "$T/app.apk"
+printf -- '--engine art\n' > "$T/config/defaults.conf"
+out="$(run -- serve --apps "$T/app.apk")"
+has "serve with --engine art in the saved defaults: serve runs" "$out" "dev.apksim.serve.Serve"
+hasnt "serve with --engine art in the saved defaults: not ART" "$out" "--engine"
+rm "$T/config/defaults.conf"
+refused "a beamed ART instance that asks for native code" "ART requires a cold launch" APKSIM_BEAM_SANDBOX=1 -- --engine art --allow-native "$T/app.apk"
 
 out="$(art APKSIM_OWNER=someone -- --engine art --headless "$T/app.apk")"
 has "--engine art: the ART engine" "$out" "ART-JAVA"

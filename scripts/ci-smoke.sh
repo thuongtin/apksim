@@ -183,6 +183,29 @@ app_first_checks() {
   APKSIM="docker run --rm --platform $PLATFORM -v $OUT:/work $IMAGE" "$ROOT/scripts/legacy-http-check.sh" --launch-only
   # The home screen behind the app: icons and shortcuts (docs/internals/phone-home.md).
   "$ROOT/scripts/phone-home-check.sh" "$APK" "$OUT/phone-home" "$IMAGE"
+  # A Car App Library app's templates on the `car` command's host (docs/internals/car-apps.md), from R8's build of it.
+  CAR_APK="$(dirname "$APK")/../../../../../car/build/outputs/apk/minified/car-minified.apk"
+  if [[ -f "$CAR_APK" ]]; then
+    "$ROOT/scripts/car-check.sh" "$CAR_APK" "$OUT/car" "$IMAGE"
+  elif [[ "${SMOKE_WEBRTC:-}" == required ]]; then  # the legs whose artifact must have the fixtures
+    echo "no $CAR_APK: linux-build builds it (:car:assembleMinified) and the testapp artifact carries it" >&2; exit 1
+  fi
+  # An Android XR app's panels and room on --device xr (docs/internals/xr.md), from R8's build of it.
+  XR_APK="$(dirname "$APK")/../../../../../xr/build/outputs/apk/minified/xr-minified.apk"
+  if [[ -f "$XR_APK" ]]; then
+    "$ROOT/scripts/xr-check.sh" "$XR_APK" "$OUT/xr" "$IMAGE"
+  elif [[ "${SMOKE_WEBRTC:-}" == required ]]; then  # the legs whose artifact must have the fixtures
+    echo "no $XR_APK: linux-build builds it (:xr:assembleMinified) and the testapp artifact carries it" >&2; exit 1
+  fi
+  # A phone app's screen on AI glasses, and one on --device glasses (docs/internals/glasses.md), from R8's build of it.
+  GLASSES_APK="$(dirname "$APK")/../../../../../glasses/build/outputs/apk/minified/glasses-minified.apk"
+  if [[ -f "$GLASSES_APK" ]]; then
+    "$ROOT/scripts/glasses-check.sh" "$GLASSES_APK" "$OUT/glasses" "$IMAGE"
+  elif [[ "${SMOKE_WEBRTC:-}" == required ]]; then  # the legs whose artifact must have the fixtures
+    echo "no $GLASSES_APK: linux-build builds it (:glasses:assembleMinified) and the testapp artifact carries it" >&2; exit 1
+  fi
+  # Home screen widgets, placed, used, configured and pinned (docs/internals/app-widgets.md).
+  "$ROOT/scripts/widget-check.sh" "$APK" "$OUT/widgets" "$IMAGE"
   # The JVM client (client/) starts the image's launcher and drives it, on the image's JRE.
   "$ROOT/scripts/client-check.sh" --image "$IMAGE"
   # Lazy external binder registration, PackageManager service discovery, multi-service & rebind tokens, and SimRunner teardown isolation (#1051).
@@ -1133,6 +1156,7 @@ capture() {  # HOW ANSWER WANT
 }
 capture file pick 'file 1080x1920, a picture'
 capture thumbnail pick 'thumbnail 90x160, a picture'
+capture chooser pick 'chooser 90x160, a picture'
 capture file 'tap-text Take photo' 'file 1080x1920, a picture'
 capture file 'tap-text Cancel' cancelled
 capture file 'pick cancel' cancelled
@@ -1146,6 +1170,8 @@ docker run -d --name "$CAM_NAME" --platform "$PLATFORM" -p "127.0.0.1:$CAM_PORT:
 wait_ping "$CAM_PORT" || { echo "camera-denied instance never answered" >&2; exit 1; }
 cam 'open apksim://camera?capture=file' 'wait until textContains=SecurityException present 10000' nodes | grep -Fq 'text="capture: SecurityException"' \
   || { echo "ACTION_IMAGE_CAPTURE without CAMERA grant did not throw SecurityException" >&2; cam nodes >&2; exit 1; }
+cam 'open apksim://camera?capture=chooser' 'wait until textContains=capture: cancelled present 10000' nodes | grep -Fq 'text="capture: cancelled"' \
+  || { echo "a chooser offered a camera capture without CAMERA permission" >&2; cam nodes >&2; exit 1; }
 cam quit >/dev/null 2>&1 || true
 docker logs "$CAM_NAME" > "$OUT/camera-denied.log" 2>&1 || true
 docker rm -f "$CAM_NAME" >/dev/null 2>&1 || true
@@ -1504,6 +1530,10 @@ device_net_cache_crossapp() {
   cp "$ROOT/testapks/sound-fixture/sound-fixture.apk" "$OUT/sound-fixture.apk"
   docker run --rm --init --platform "$PLATFORM" -v "$OUT:/work" -v "$ROOT/scripts:/checks:ro" --entrypoint python3 "$IMAGE" \
     /checks/sound-check.py apksim
+  # The microphone hears what a program sends over the control port.
+  cp "$ROOT/testapks/mic-fixture/mic-fixture.apk" "$OUT/mic-fixture.apk"
+  docker run --rm --init --platform "$PLATFORM" -v "$OUT:/work" -v "$ROOT/scripts:/checks:ro" --entrypoint python3 "$IMAGE" \
+    /checks/mic-check.py --engine apksim apksim
   # Cross-app activities and services (docs/multi-app.md phases 3 and 4): the test app and the peer fixture, each in an
   # instance of its own, with crossapp-check.py as their system process: package visibility, a result across apps, a
   # refused activity, a pending result across a task switch that must arrive once; the peer's AIDL service bound and

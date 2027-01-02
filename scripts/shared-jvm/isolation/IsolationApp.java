@@ -29,6 +29,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import dev.apksim.isoshared.Shared;
 import java.util.Arrays;
+import java.util.Set;
 
 /**
  * Compiled separately into dev.apksim.isoalpha, dev.apksim.isobeta, and dev.apksim.isogamma
@@ -99,7 +100,8 @@ public class IsolationApp extends Activity {
     boolean vib = checkSelfPermission(Manifest.permission.VIBRATE) == PackageManager.PERMISSION_GRANTED;
     boolean cam = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
     boolean selfCall = checkCallingPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED;
-    uidStatus.setText(me + " ready uid=" + uid + " op=" + getOpPackageName()
+    String mime = "mime-" + me + "=" + pm.getMimeGroup("shared.docs") + pm.getMimeGroup(getPackageName() + ".docs");
+    uidStatus.setText(mime + " " + me + " ready uid=" + uid + " op=" + getOpPackageName()
         + " name=" + name + " pkgs=" + Arrays.toString(pkgs)
         + " net=" + net + " vib=" + vib + " cam=" + cam + " sc=" + selfCall
         + " gen=" + generation + " own=" + (getApplication().getClassLoader() == getClass().getClassLoader())
@@ -110,7 +112,13 @@ public class IsolationApp extends Activity {
   @Override protected void onCreate(Bundle saved) {
     super.onCreate(saved);
     me = shortName(getPackageName());
-    if (saved != null) generation = saved.getInt("gen") + 1;
+    if (saved != null) {
+      generation = saved.getInt("gen") + 1;
+    } else {
+      // Each app's own groups, also the one every app names alike.
+      getPackageManager().setMimeGroup("shared.docs", Set.of("text/" + me));
+      getPackageManager().setMimeGroup(getPackageName() + ".docs", Set.of("text/own-" + me));
+    }
     if (!listening) {
       listening = true;
       getApplicationContext().registerReceiver(new BroadcastReceiver() {

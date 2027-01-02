@@ -35,6 +35,8 @@ rec clear                        forget everything kept (adb's own logcat and a 
 
 The file name is the rest of the command after the optional seconds. Spaces inside it are literal.
 For example, send `rec save 30 /tmp/two words/run 2.apkrec` as one control line.
+Use `rec checkpoint now` followed by `rec save 0` to select the newest checkpoint, even if you took
+several in the past second. This also works with the channels off. Saving alone does not take a checkpoint.
 
 `rec save` answers at once with the file name. A worker thread writes the file, and `rec status` reports when it is
 done (`last save: FILE: 107 KB in 32 ms`). Each save writes its own part file and moves it into place when it is
@@ -84,6 +86,18 @@ A checkpoint is what a replay starts from:
   cloned with `copyfile(COPYFILE_CLONE)`. On APFS no bytes are copied (1 GB in 4 ms); on Linux it is a plain copy;
 - the device as the app sees it: display size, density, font scale, Robolectric's qualifier string (size, density,
   orientation, night mode, locale) and the `config` command's text.
+
+The default engine preserves the focused activity editor's selection if the app replaces
+its text buffer with identical text and resets the caret to zero during the synchronous
+resume callbacks. This covers the original window during capture and an `EditText`
+restored by Android during replay.
+It skips password fields. A deliberate move to zero *while replacing the buffer with the
+same text* is indistinguishable from that reset. Custom editors and fields with no saved
+selection may still lose their position. Later updates posted by the app run normally.
+
+Older recordings may have captured typing after a caret reset. Replaying them with the
+saved selection can insert that input at a different position. Record the session again
+if the first difference is a text edit after a checkpoint.
 
 Saving instance state works as it does on Android when the user leaves for a moment and comes back. The visible
 activities are paused and stopped, every activity saves its state, and they are restarted and resumed, all in one turn

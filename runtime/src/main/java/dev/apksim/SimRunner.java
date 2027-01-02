@@ -606,6 +606,7 @@ public class SimRunner extends RobolectricTestRunner {
       if (isLoaded(loader, "dev.apksim.ShadowSimJobScheduler")) ShadowSimJobScheduler.reset();
       if (isLoaded(loader, "dev.apksim.web.WebEngine")) dev.apksim.web.WebShadows.resetEngine();
       if (isLoaded(loader, "dev.apksim.ShadowSimCookieManager")) ShadowSimCookieManager.reset();
+      if (isLoaded(loader, "dev.apksim.health.ShadowSimPackageManager")) dev.apksim.health.ShadowSimPackageManager.resetSim();
       if (isLoaded(loader, "dev.apksim.webview.Mac")) dev.apksim.webview.Mac.reset();
       if (isLoaded(loader, "dev.apksim.webview.JsSandbox")) dev.apksim.webview.JsSandbox.reset();
       if (isLoaded(loader, "dev.apksim.webview.WebViewShadows")) dev.apksim.webview.WebViewShadows.reset();
@@ -621,6 +622,9 @@ public class SimRunner extends RobolectricTestRunner {
       if (isLoaded(loader, "dev.apksim.camera.FakeCamera")) dev.apksim.camera.FakeCamera.reset();
       if (isLoaded(loader, "dev.apksim.camera.ShadowSimCameraManager")) dev.apksim.camera.ShadowSimCameraManager.reset();
       if (isLoaded(loader, "dev.apksim.ExternalBinders")) ExternalBinders.clear();
+      if (isLoaded(loader, "dev.apksim.xr.XrNatives")) dev.apksim.xr.XrNatives.clear();
+      if (isLoaded(loader, "dev.apksim.Glasses")) Glasses.reset();
+      if (isLoaded(loader, "dev.apksim.xr.XrScene")) dev.apksim.xr.XrScene.clear();
       if (isLoaded(loader, "dev.apksim.DesktopIpc") && DesktopIpc.active) DesktopIpc.unregisterAll();
       if (Main.HAS_PLUGINS) ServicePlugins.closeAll();
       if (isLoaded(loader, "dev.apksim.wear.HealthServices")) dev.apksim.wear.HealthServices.reset();
@@ -720,6 +724,11 @@ public class SimRunner extends RobolectricTestRunner {
       org.robolectric.internal.bytecode.LazyShadows.add(builder, "android.webkit.WebSettings",
           "dev.apksim.web.WebShadows$ShadowPlainWebSettings", false);
     }
+    // PdfDocument's pages, written as images.
+    org.robolectric.internal.bytecode.LazyShadows.add(builder, "android.graphics.pdf.PdfDocument",
+        "dev.apksim.ShadowSimPdfWriter", false);
+    org.robolectric.internal.bytecode.LazyShadows.add(builder, "android.graphics.pdf.PdfDocument$Page",
+        "dev.apksim.ShadowSimPdfWriter$ShadowSimPage", false);
     // PdfRenderer's documents are drawn by macOS's PDFKit (native/pdf.m). The Linux image has no PDF library.
     if (HostOs.MAC) {
       org.robolectric.internal.bytecode.LazyShadows.add(builder, "android.graphics.pdf.PdfDocumentProxy",
@@ -888,6 +897,7 @@ public class SimRunner extends RobolectricTestRunner {
       {"com.android.internal.dev.perfetto.sdk.PerfettoTrackEventExtra$Flow", "dev.apksim.trace.ShadowSimPerfettoTrace$ShadowFlow", "0"},
       {"android.view.WindowManagerGlobal", "dev.apksim.ShadowSimWindowManagerGlobal", "0"},
       {"android.view.WindowManagerImpl", "dev.apksim.ShadowSimWindowManagerImpl", "0"},
+      {"android.view.WindowlessWindowManager", "dev.apksim.ShadowSimWindowlessWindowManager", "0"},
       {"android.graphics.RenderNode", "dev.apksim.gpu.ShadowGpuRenderNode", "1"},
       {"android.graphics.RenderEffect", "dev.apksim.gpu.ShadowGpuRenderEffect", "1"},
       {"android.view.ViewConfiguration", "dev.apksim.ShadowSimViewConfiguration", "0"},
@@ -917,10 +927,10 @@ public class SimRunner extends RobolectricTestRunner {
       {"android.app.compat.CompatChanges", "dev.apksim.CompatShadows$ShadowSimCompatChanges", "0"},
       {"android.hardware.SensorManager", "dev.apksim.Sensors$ShadowSimSensorManager", "0"},
       {"android.media.audiofx.Visualizer", "dev.apksim.AudioFx", "0"},
+      {"android.hardware.Camera", "dev.apksim.camera.ShadowSimLegacyCamera", "0"},
       {"android.hardware.camera2.impl.CameraCaptureSessionImpl", "dev.apksim.camera.ShadowSimCameraCaptureSession", "0"},
       {"android.media.ImageReader", "dev.apksim.camera.ShadowSimImageReader", "1"},
       {"android.hardware.camera2.CameraManager", "dev.apksim.camera.ShadowSimCameraManager", "0"},
-      {"android.hardware.Camera", "dev.apksim.camera.ShadowSimLegacyCamera", "0"},
       {"android.content.res.AssetManager", "dev.apksim.ShadowSimAssetManager", "0"},
       {"android.hardware.camera2.impl.CameraDeviceImpl", "dev.apksim.camera.ShadowSimCameraDevice", "0"},
       {"android.view.Surface", "dev.apksim.video.ShadowSimSurface", "1"},

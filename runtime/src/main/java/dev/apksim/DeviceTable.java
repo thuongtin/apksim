@@ -29,7 +29,7 @@ public final class DeviceTable {
     return read("");
   }
 
-  /** What apksim's own device of a kind (phone, foldable, tablet, desktop, tv, watch, auto) says it is, by key; a phone's for any other kind. */
+  /** What apksim's own device of a kind (phone, foldable, tablet, desktop, tv, watch, auto, xr, glasses) says it is, by key; a phone's for any other kind. */
   public static Map<String, String> own(String kind) {
     Map<String, Map<String, String[]>> all = read(OWN);
     Map<String, String> out = new LinkedHashMap<>();

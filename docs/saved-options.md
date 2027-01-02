@@ -23,7 +23,7 @@ command line wins over them. Repeatable options (`--feature`, `--setting`, `--pr
 Of two `--prop` options for one name the last wins, so `--prop NAME=` on the command line takes a saved one away.
 `--env NAME` in a file passes the variable of the shell that launches; `--env NAME=VALUE` keeps the value in the file.
 Save `--engine` and ART's `--ez KEY true|false` only in a named configuration. The default file applies to both engines.
-`--config`, `--no-defaults`, `--plugin`, `--allow-native`, `--translate-arm64`, `--webview` and `-e KEY VALUE` cannot be saved.
+`--config`, `--no-defaults`, `--plugin`, `--allow-native`, `--no-native`, `--translate-arm64`, `--webview` and `-e KEY VALUE` cannot be saved.
 Serve, beam and
 the MCP server do not read these files, nor do the instances they start (`APKSIM_NO_DEFAULTS`); set it (or pass
 `--no-defaults`) in scripts that need the same launch on every machine. A value that starts with `--` cannot be saved.

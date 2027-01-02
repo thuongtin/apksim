@@ -28,9 +28,14 @@ The kit's SystemProperties and AdbShell share that snapshot. BuildPropertiesTest
   `apksim.harness` and `apksim.agent` name the two apart for the canvas row, also beside an `APKSIM_OWNER`. The whole
   session ID and the agent's folder (`apksim.agentSession`, `apksim.agentHome`) go only to a canvas instance
   (mac-window.md), never to a headless, served or beamed one, a test run without a typed `--window`, or on Linux. All four are passed on every launch, as the owner is.
-- `apksim compat [--json] APP.apk` runs scripts/compat.py under isolated Python 3 after handing off to a
-  pinned release and before standby or AOT work. It reads a local APK only. The running instance's `compat`
-  command is unrelated (control-commands.md).
+- `apksim compat [--json] [--check] [--cache DIR] [--profile] APP.apk` runs scripts/compat.py under isolated
+  Python 3 after handing off to a pinned release and before standby or AOT work. It scans a local APK.
+  The optional report cache keys the file's SHA-256 with Python, OS, ABI, the chosen GL library, the scanner
+  sources, stub table and either the packaged loader table or the C sources and native census it reads.
+  A cache hit skips all three phases. A miss decodes manifest tags once, shares type names between the
+  superclass and reference checks one DEX at a time and derives source loader symbols for the selected
+  ABI only. The profile goes to stderr. See [corpus timings](../corpus.md#time-static-compatibility-reports).
+  The running instance's `compat` command is unrelated (control-commands.md).
 - `apksim smoke APP.apk...` and `apksim layout PORT --out FILE.html` use the same dispatch point and
   isolated Python. Only smoke starts instances. It disables default launch settings, autofill, standby
   and training for its headless children. See [smoke tests](../smoke.md) and [scripts](scripts-docs-ci.md).
@@ -105,7 +110,7 @@ The kit's SystemProperties and AdbShell share that snapshot. BuildPropertiesTest
   -XX:MinHeapFreeRatio=10 -XX:MetaspaceSize=64m -XX:MarkSweepAlwaysCompactCount=1 -XX:-ResizeTLAB -XX:TLABSize=64k
   -Xss2m` (shrunk from `-Xmn64m -Xms80m`, which `--instrument` test runs keep), and `-Dapksim.singleShadowMap=true`
   outside test runs (`InvokeDynamicSupport`: one ShadowMap for the process's life, so call sites other than managers'
-  bind to a `ConstantCallSite`, ~1-1.5 MB less Tenured; `HeapTrim` also clears `InstallState.frameworkProtection` on
+  bind to a `ConstantCallSite`, ~1-1.5 MB less Tenured; `HeapTrim` also clears `InstallState.platformPermissions` on
   idle full trims, and `Host.Memory` runs another full trim on a later idle only when footprint rose >32 MB above what
   the last full trim left, at most once every 30 s). An instance that already trimmed while running only
   services gets one startup trim after its first UI too (host.md).
@@ -153,6 +158,12 @@ NAME` with an exported variable puts a value on neither. Before an `exec` reache
 The JAR is built separately with the existing binary manifest reader and DEX reader. No interpreter classes
 are on the default engine's path. Rebuild with `scripts/build-art.sh` or `scripts/build-art.ps1` after edits.
 
+- On Windows PowerShell 5.1 the local ART path uses `IO.Path` and `IO.File` and loads the framework ZIP
+  assembly directly. Loading Management and Utility for path checks and `Add-Type` used to cost about 65 ms
+  per launch. Resolve the APK from PowerShell's current location, which can differ from the process directory.
+  On Windows 10 x64 with JDK 22, interleaving both launchers with direct Java gave median times to first frame
+  of 572 and 506 ms for the keyboard fixture (24 launches each), 1827 and 1731 ms for the view fixture (12 each).
+  The Java build and class archive were the same for each pair. PowerShell 7 keeps its `Add-Type` path.
 - `ArtManifest` selects an enabled activity or alias by name or MAIN/LAUNCHER filter. Within the APK it ranks
   declared priorities, then CATEGORY_DEFAULT, then manifest order, as `AppInfo` does. The filter exposed to other
   apps still caps positive priorities at zero. `Apk.manifest` opens the resource table only for a referenced
@@ -170,6 +181,19 @@ are on the default engine's path. Rebuild with `scripts/build-art.sh` or `script
   reference slots and raw numeric bits. `Arithmetic` and `Dynamic` implement arithmetic and a subset of method
   handles and invoke-custom. A guest exception has its own `Vm.Thrown` path. An unsupported host call stops
   execution even inside a guest catch-all.
+- `Interpreter.guest` decides which host exceptions are the guest's: a `Vm.Thrown`, and the few kinds that an
+  instruction raises (`NullPointerException`, `ArithmeticException` and others). A platform method answered in Java may
+  throw one of those as it is. `Vm.dispatch`, the way from the host into the guest by name, makes it a `Vm.Thrown` and
+  notes the guest's frames (`Vm.thrown`), so `Method.invoke`, JNI and callbacks all see one form, and the cause of an
+  `InvocationTargetException` keeps its trace. Before, `Method.invoke` gave a platform method's `NullPointerException`
+  without the wrapper, and JNI ended the run (issue 1815). What the engine cannot answer
+  (`UnsupportedOperationException`) still goes through all of them. Not wrapped, as in Android 16's `reflection.cc`: a
+  null or wrong receiver, a wrong argument or count, no access, and a class that fails to initialize. When nobody catches
+  an exception that was plain and no guest code was running, `Vm.uncaught` makes it the engine's failure again: exit
+  status 1, and the crash record, the log and a test's trace have the engine's frames (`GuestStack` drops those from what
+  the app sees). An `ArrayIndexOutOfBoundsException` ends with status 2 and only its message in the log, as every
+  `IndexOutOfBoundsException` of the engine does (`Main.die`). Its crash record has the frames. `FaultsTest` (a JVM's
+  answers, and the records of two processes that end), `ArmJniTest`, and `ReflectedExceptionsTest` on both engines.
 - `DexClass.Methods` indexes a class's declarations by signature hash in one flat table. A hit resolves
   the full per-VM key. The first thread to publish a target owns its shared execution counters and compiled
   code. Reading stats visits resolved entries only. Native and bridge enumeration still visits all matching
@@ -188,8 +212,8 @@ are on the default engine's path. Rebuild with `scripts/build-art.sh` or `script
 - `android:paddingStart` and `paddingEnd` win over `padding`. An app without `android:supportsRtl` stays left to right,
   and its start and end values only fill in for a missing left or right (`Framework.relative`).
 - `Core` restricts host calls to selected public library types. `GuestReflection` reads DEX metadata
-  and APK resources. The private JNI loader is opt-in (native.md). `--translate-arm64` requires
-  `--allow-native` and interprets the APK's ARM64 slice even when it could run on the processor. `GuestFiles` caps each virtual filesystem
+  and APK resources. The private loader of host JNI builds is opt-in (native.md). `--translate-arm64`
+  interprets the APK's ARM64 slice even when it could run on the processor. `GuestFiles` caps each virtual filesystem
   at 1,024 entries and 8 MiB. `Resources` reads scalar entries and small assets. A JDK 22+ build adds
   `art/ffm/Sqlite.java`. On macOS, the string form of the library lookup reaches SQLite even when it
   is only in the dyld shared cache. The adapter binds system SQLite on demand, uses memory-only databases and denies ATTACH,
@@ -213,6 +237,10 @@ are on the default engine's path. Rebuild with `scripts/build-art.sh` or `script
   Headless mode draws the first frame and screenshots. Before reporting the frame, Main checks again
   for worker failures during rasterization. The EGL fixture exposed a race in one-shot launches when a
   surface callback failed after the initial check. Frame counts include layout updates without pixels.
+- `-XX:SoftRefLRUPolicyMSPerMB=5` in `art/jvm.options` keeps a `SoftReference` for about 2 s after its last use. With 0, two young
+  collections without a use cleared it. Kotlin's reflection keeps all it has read of a class that way, and reading it again
+  can fill the 8 MiB eden twice: MockK, which reflects at each call, then never got on (half the runs of its tests with
+  10,000 calls of one mock; none of 9 since). Idle memory of the test app is the same (81 MB).
 - `art/jvm.options` starts at 24 MiB with a young generation of 16 (`-XX:NewSize=16m -XX:SurvivorRatio=2`, 8 MiB of eden and two
   survivor spaces of 4). It may grow to 48 (`MaxNewSize`), which only a full collection does, to a sixth of the old
   generation: a standby's last one before the hand-off (`Standby.roomForLaunch`) makes room for what a warm launch allocates, and the
@@ -300,9 +328,14 @@ are on the default engine's path. Rebuild with `scripts/build-art.sh` or `script
   Between two swipes (nothing drawn for 150 ms) 16 MiB of garbage are collected without the two seconds of quiet.
   IdleTrimTest covers a burst after a 200 ms pause, the steady animation rate, the cooldown and swipes.
   One such app kept 80 MB for 31 MB of live objects, another 162 MB for 100. `Scratch.clear` is needed because a soft reference used since the last
-  collection survives the next. `Stats` follows the units of `Host`. On Windows, if the PowerShell working-set
-  query times out or returns no usable value, it reads the same PID's working set in KiB from
-  `tasklist /FO CSV`. `StatsTest` checks localized separators, units and PID matching. See scripts-docs-ci.md
+  collection survives the next. `Stats` follows the units of `Host`. On 64-bit Windows a JDK 22+ build loads `WindowsStats` on
+  the first request. It reads the current process's working set with `K32GetProcessMemoryInfo`.
+  On Windows 10 x64, JDK 22, 54 repeated calls to `Stats.read` matched the process reading to the MiB.
+  Median time was 0.33 ms after a first call of about 80 ms. The fallback `tasklist /FO CSV` reports
+  the working set in KiB for the requested PID. If the query fails or its units or grouping are unfamiliar,
+  PowerShell reads WorkingSet64 for the same PID. Each helper gets up to three seconds.
+  On Windows 10, 24 interleaved pairs on the keyboard fixture took a median 140 ms per `stats` command,
+  down from 197 ms with PowerShell first. `StatsTest` checks separators, units and PID matching. See scripts-docs-ci.md
   for headless checks and measurements.
 
 ### Other engines (`--engine droidsim`)
@@ -726,7 +759,7 @@ before the hand-off and after the first frame (`jcmd` cannot attach inside the s
 ## Code notes
 - `Main`: entry point. Opens the window first, then installs app classes and runs Robolectric's JUnit runner on `Host`.
   A cold launch initializes Robolectric's `AndroidTestEnvironment` + `SimKeyStore`, `SimRunner`/`Host` runner,
-  metadata (`CompatTable`, `Gaps`, `InstallState.frameworkProtection`), and framework `CppApkAssets.preload` on
+  metadata (`CompatTable`, `Gaps`, `InstallState.platformPermissions`), and framework `CppApkAssets.preload` on
   parallel threads (`-Dapksim.initAhead=false`). For `http(s)://` URL launches (`ApkDownloader`), `Main` immediately
   reads `--header` values from a file of the user's alone that the launcher writes in the launch's `STATE/tmp/PID` (swept with it) and Main deletes (never JVM arguments, which `ps` and RuntimeMXBean show; a warm launch's client, alive in `ps` as long as the app, gets the hidden `--header-file FILE` in place of the pairs, so a cold fallback reads the same file), starts downloading via native `/usr/bin/curl`
   HTTP/2 (or pure-Java 6-stream parallel ranged HTTP with `-Dapksim.noCurl=true`); redirects are followed hop by hop on
@@ -971,11 +1004,23 @@ sizes and a round watch display is rectangular in the interpreter.
 Warm launches for `--engine art`: headless ones, `--instrument` runs and, on Linux, windows. User page: docs/art.md "Warm launches". They share the default engine's
 names, claims, pool and refill rules ("Warm launches" above) and nothing of its JVM.
 
+- `apksim os --engine art` keeps each child cold. The Mac sandbox must name each `--peer`
+  APK individually as a read-only input. PeerApps reads those manifests before Application.onCreate.
+  It uses the same system lines and routing tokens as the default runtime but ART's own Intent
+  parcel bytes, so do not mix engines in a session. The receiving JVM resolves the explicit target
+  again and checks export, enabled state and permissions. The system token stays on Screen across
+  recreation. The caller tracks its own request code independently. See [the limits](../multi-app.md#using-the-art-engine).
+
 - **Who may be warm** is `art_warm` in the launcher: an allow-list of options, because a standby's sandbox, JVM options and
   environment were fixed before the launch was typed. An option missing from it launches cold. When adding one, ask whether the
   sandbox profile, a JVM option or a file access depends on it. The name says what was fixed: `a`, then `n` no network, `s` no
-  sandbox, `c` a control port, `j` `--allow-native`, `t` an instrumentation run, `d` a window. `t` and `d` never share a
+  sandbox, `c` a control port, `j` native libraries, `t` an instrumentation run, `d` a window. `t` and `d` never share a
   standby with an ordinary launch.
+- **Native libraries** load without an option (`Main.chooseNative`), and need other JVM options (`art/jvm-native.options`). The launcher
+  asks for `q`, and the client reads the APK's list of files (`native_code`): `j` with an ARM64 library, no letter without,
+  and a cold launch for what needs C2 as well (Flutter, a JavaScript bundle). The next standby has the settled name. A cold
+  launch looks with `tail | grep`. `bench.py` picks the same standby for each APK. It sets `APKSIM_ART_REQUIRE_WARM=1`
+  for a warm measurement so the launcher fails if it would start a JVM, including after a failed hand-off.
 - **Instrumentation** (`t`). Its sandbox adds the default Test Storage folder and nothing else, so `--bundles`, `--coverage`,
   `--record`, `--test-outputs` and movies start cold. The launcher names the test APK in `-Dapksim.art.test=`, the client
   opens it as a second descriptor, and the standby makes a copy as it does of the app's. `Standby.testApk` is what `Main` then
@@ -1018,6 +1063,9 @@ without a check in CI.
 
 ### The ART sandbox
 
+For `apksim beam --engine art`, the launcher instead takes the beam profile, offline with no slot grants.
+It uses only `art_exec` from the script below to close open descriptors (serve-and-beam.md).
+
 `scripts/art-sandbox.sh` (sourced only for `--engine art` on a Mac, `--no-sandbox` not typed) writes the profile and the
 launcher execs `sandbox-exec -p PROFILE java ...`, which keeps the PID. User page: docs/art.md "The Mac sandbox".
 It is not the default engine's profile, whose rules forbid a list of places: this one denies all writes and the private
@@ -1041,6 +1089,8 @@ is no second parser of the options. The launcher marks raw `--jvm` arguments by 
   `ioctl`s are denied, as `TIOCSTI` types into it.
 - **Data slots.** The rule names the package's folder, and only the APK knows the package. With `--data-slots` alone a short
   JVM (`Apk.main`) reads it first, in the same sandbox without network, with the regular manifest reader's size limit.
+  The reader sends JVM warnings to stderr. A class archive left over during a build can otherwise put a
+  warning on stdout beside the package name and make a valid name fail validation.
   `DataSlot.save` prefixes the temporary file with the slot image name, so another slot name cannot read the pending write.
 - **Instrumentation.** The launcher resolves test outputs before changing folders. Only the two named report directories
   and the Test Storage `googletest` subtree get read and write grants. Broad output roots and linked storage are refused.

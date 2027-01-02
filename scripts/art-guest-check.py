@@ -27,7 +27,7 @@ LOADER = {
     "NativeLoaderTest": (
         "jniOnLoadRunsForALibraryFirstLoadedAsADependency jniOnLoadOfADependencyRunsForALibraryWithout "
         "aJniOnLoadThatFailsFailsTheLoad criticalNativesGetTheirArgumentsAlone "
-        "aCriticalNativeThatCannotBeCalledIsRefused javaSymbolsInDtNeededDependenciesAreBound "
+        "criticalNativesOfManyArgumentsAreCalled javaSymbolsInDtNeededDependenciesAreBound "
         "rebindingDependencyDoesNotOverwriteRegisterNatives findClassFromANativeMethodDoesNotInitialize "
         "aNativeMethodsArrayDoesNotInitializeItsClass forwardedJniTableAvoidsVariadicCalls "
         "findClassDoesNotWaitForAnotherThreadsInitializer "
@@ -42,7 +42,7 @@ LOADER = {
         "threadLocalsArePerThreadAndKeepRegisters mutexesWorkAtFourModEight "
         "conditionVariablesWorkAtFourModEight threadAttributesReachTheThread "
         "barriersCanBeReusedAndDestroyedAtOnce semaphoresBlockUntilPostedAtFourModEight "
-        "setjmpStaysInsideItsBuffer zlibRoundTripsThroughTheHostsLibz timerfdCountsLikeLinux "
+        "setjmpStaysInsideItsBuffer longjmpReachesAnotherStack zlibRoundTripsThroughTheHostsLibz timerfdCountsLikeLinux "
         "setpriorityOnOwnThreadsSucceeds aLibrarysConstantsOutlastMadvise pipe2TakesLinuxFlags "
         "eventfdCountsLikeLinux epollLevelEdgeAndOneShot closeOfANegativeDescriptorWritesNothing "
         "systemPropertiesFindAndReadBack bionicOnlyLibcNamesWork ioctlCloexecIgnoresItsThirdArgument "
@@ -194,7 +194,20 @@ def webview_navigation(check):
     }, flags=("--webview", "on", "-e", "webview", "true"))
 
 
+def offline_child_libraries(check):
+    # Child JNI requires both translation and an offline launch. run_group supplies --no-network.
+    check("Offline child loader libraries", {
+        "DexLoadingTest": (
+            "aLoadersLibraryPathIsLookedIn aLibraryInsideTheApkIsLoaded aLibraryIsLoadedByItsPath "
+            "aLibraryNotOnTheLoadersPathIsNotFound oneLoaderHasALibraryAtATime "
+            "aNativeMethodCalledByJniOnLoadFindsItsOwnLoadersClasses aPluginsPathDlopenDistinguishesDirectories"),
+    }, flags=("--translate-arm64",))
+
+
 def suite(args, check):
+    if getattr(args, "offline_child_only", False):
+        offline_child_libraries(check)
+        return
     if getattr(args, "webview_callbacks_only", False):
         webview_files(check)
         webview_navigation(check)
@@ -208,6 +221,13 @@ def suite(args, check):
         "InstrumentationInputTest": "sendPointerSyncClicksAView backKeyReachesTheActivity "
                                     "sendStringSyncTypesIntoTheFocusedEditText backKeyGoesToTheFocusedFrameworkDialog "
                                     "sendCharacterSyncAndKeyDownUpEditTheFocusedEditText",
+    })
+    check("PDF files", {
+        "PdfDocumentTest": "pagesOfSeveralSizesAreWritten textAndBitmapsAreWritten aContentRectMovesAndClipsTheDrawing "
+                           "aMatrixIsInPointsOfTheContent aHairlinePointIsOnePixelOfTheFile aPictureOnAPageKeepsItsMatrices "
+                           "aBitmapChangedAfterADrawStaysAsItWasDrawn aMovedShaderAndARecycledBitmapStayAsTheyWereDrawn "
+                           "theCanvasHasTheScreensDensity aDrawOnAFinishedPageIsIgnored "
+                           "aDocumentIsWrittenAgainWithMorePages aPrintJobsPageHasItsMargins callsInTheWrongOrderThrow",
     })
     check("Real-time clock and swipe", {
         "RealTimeClockTest": (
@@ -549,13 +569,16 @@ def suite(args, check):
     }, flags=("--network", "replay", ROOT / "testapks/composeapp/app/src/androidTest/network/greeting.har",
               "--network-profile", "offline", "-e", "networkReplay", "true", "-e", "networkProfile", "offline"), network=True)
     check("Simulated camera disabled", {
-        "CameraTest": "theCameraFeaturesFollowTheOption aCameraAppIsThereOnlyWithACamera cameraManagerListsABackAndAFrontCameraOrNone",
+        "CameraTest": ("theCameraFeaturesFollowTheOption aCameraAppIsThereOnlyWithACamera "
+                       "cameraManagerListsABackAndAFrontCameraOrNone legacyCamerasFollowTheOptionAndNeedPermission"),
     }, flags=("--camera", "off", "-e", "camera", "off"))
     # Recorder and encoder surface tests run on macOS ARM64 below.
     check("Simulated camera", {
         "CameraTest": (
             "recordingProfilesMatchTheFakeCameras theCameraFeaturesFollowTheOption "
             "aCameraAppIsThereOnlyWithACamera cameraManagerListsABackAndAFrontCameraOrNone "
+            "legacyCamerasFollowTheOptionAndNeedPermission camera2TakesOverALegacyCameraWithoutAFreeInterval "
+            "legacyPreviewUsesTheSuppliedBufferAndRestartsAfterTheJpeg "
             "switchingCameraOffAndBackToPatternRecoversInSameSession "
             "availabilityCallbacksReportEveryCameraThenOpenAndClose openingTheCameraNeedsThePermission "
             "aPreviewFillsAnOpaqueReaderAndASurfaceTexture "
@@ -565,7 +588,8 @@ def suite(args, check):
             "cameraXAnalysesFramesAtARequiredFourByThreeSize"),
     }, flags=("--camera", "fake", "-e", "camera", "fake"))
     check("Simulated camera left-open cleanup", {
-        "CameraLeftOpenTest": "a_leavesACameraAndACallbackOpen b_findsEveryCameraFree c_openedAgainInOnOpenedIsOpen",
+        "CameraLeftOpenTest": ("a_leavesACameraAndACallbackOpen b_findsEveryCameraFree c_openedAgainInOnOpenedIsOpen "
+                               "d_leavesALegacyPreviewRunning e_reopensTheLegacyCameraAfterReset"),
     }, flags=("--camera", "fake", "-e", "camera", "fake", "-e", "apksimShareClass", "true"))
     check("Sensor registration and device controls", {
         "SensorsTest": (
@@ -647,7 +671,8 @@ def suite(args, check):
             "aFileIsHeardOnceThenSilence channelsAreMixedAndCopied aFileIsResampledToTheRecordersRate "
             "floatsBytesAndDirectBuffersHoldTheSameSound readsKeepTheMicrophonesPace "
             "stopEndsABlockedReadAndStartBeginsAgain startRightAfterStopDoesNotKeepABlockedRead "
-            "aBufferThatIsNotDirectGetsNothing offIsSilenceAndABadFileChangesNothing"),
+            "aBufferThatIsNotDirectGetsNothing offIsSilenceAndABadFileChangesNothing "
+            "eachSwitchIsHeardFromWhenItWasMade"),
         "AudioRecordProbeTest": (
             "syntheticPatternAssertionRejectsSilenceAndWrongPatterns "
             "syntheticMicrophoneEndToEndAcceptance"),
@@ -658,6 +683,7 @@ def suite(args, check):
             "anAppReadsAndSetsTheSpeedInOnPrepared theSpeedMovesThePositionAndTheEnd "
             "aNewSpeedGoesOnFromThePositionReached seekAndReprepareKeepTheRate "
             "startingAgainWhilePlayingChangesNothing speedZeroPausesAndStartResumesAtTheSpeedBefore "
+            "aSpeedResumesAPausedPlayer "
             "fieldsNotSetKeepTheirValue statesWithoutAPlayerThrowAndResetForgets "
             "unsupportedValuesThrowAndChangeNothing anAudioTrackKeepsItsParams "
             "aMediaSyncHasParams aShortLoopKeepsPlaying syncParamsAreKeptUntilPlaybackStarts"),
@@ -724,6 +750,7 @@ def suite(args, check):
             check(f"ELF loader and C library, natively ({at // 40 + 1})", part, **NATIVE)
     ways = [(" (interpreted ARM64)", INTERPRETED)] + ([(" (native ARM64)", NATIVE)] if args.native_arm64 else [])
     if args.descriptors:
+        offline_child_libraries(check)
         for way, how in ways:
             check("Guest descriptor ownership" + way, {
                 "DescriptorOwnershipTest": (
@@ -775,7 +802,8 @@ def suite(args, check):
                     "aDroppedSharedMemoryClosesOnlyItsOwn anImagesExifIsReadByDescriptor "
                     "closesOfManyThreadsHitTheirOwnFiles"),
                 "OsEnvTest": (
-                    "androidDefaultsArePresentAndAligned setGetAndOverwriteEnvironmentVariables "
+                    "androidDefaultsArePresentAndAligned pathIsTheDevices systemGetenvReadsTheSameEnvironment "
+                    "setGetAndOverwriteEnvironmentVariables "
                     "environReflectsSetAndUnset unsetenvOfMissingVariableSucceeds invalidNamesAndNullsAreRejected "
                     "nativeAndJavaShareAppScopedEnvironment concurrentReadAndWriteStayConsistent"),
                 "InotifyTest": (
@@ -856,7 +884,15 @@ def suite(args, check):
                                     "eachViewAsksItsOwnClient anotherSitesAnswerNeedsItsWord whatIsPostedCanBeAnswered "
                                     "aVideoIsTheAppsToo aPartOfAnAnswer aPartTheAppSaysItself theOlderMethodIsAskedToo "
                                     "aClientThatComesLaterIsAsked thePageThereIsAskedAboutToo aTextsLinkIsAskedAbout "
-                                    "filesAreAskedAbout",
+                                    "filesAreAskedAbout aMethodWhoseClassComesLaterIsThereThen "
+                                    "aClientMayNameAClassTheAppLacks anObjectMayNameAClassTheAppLacks",
+        }, flags=("--webview", "on", "-e", "webview", "true"))
+        check("WebView dialogs", {
+            "WebViewDialogsTest": "theAppsChromeClientAnswers withoutAChromeClientEachIsCancelled aPageThatAsksAsItLoads "
+                                  "aDestroyedViewsDialogIsOver aMoveWithinThePageKeepsItsDialogs "
+                                  "aLoadLeavesAnOpenDialogBehind aLoadLeavesTheNextDialogBehindToo "
+                                  "aPlaceOverATextLeavesTheDialogBehind aReloadLeavesTheDialogBehind "
+                                  "thePageBehindAnErrorPageAsksNobody theFrameworksDialogsAreShown",
         }, flags=("--webview", "on", "-e", "webview", "true"))
         check("WebView input (touch and frames)", {
             "WebViewInputTest": "aTapIsATouchAndAClick onlyATouchIsAUserActivation aPageThatTakesTheTouchHasNoClick "
@@ -936,6 +972,8 @@ def suite(args, check):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offline-child-only", action="store_true",
+                        help="run just the child DEX loader JNI checks with translated ARM64 and no network")
     parser.add_argument("--descriptors", action="store_true", help="exercise guest Java and translated ARM64 file ownership")
     parser.add_argument("--graphics", action="store_true", help="translate the trusted sample's ARM64 GLES library")
     parser.add_argument("--native-arm64", action="store_true",

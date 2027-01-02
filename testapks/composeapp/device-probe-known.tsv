@@ -62,8 +62,7 @@ obj.packageInfo.splitNames	all	null	(b) PackageInfo parsed from the APK keeps or
 obj.packageInfo.splitRevisionCodes	all	null	(b) PackageInfo parsed from the APK keeps or leaves out a field a device fills the other way
 obj.packageInstaller.getDeveloperVerificationServiceProvider	all	null	(b) no developer verifier is installed (nullable in the SDK; a device without the verifier service answers null)
 obj.packageManager.canRequestPackageInstalls	test	false	(b) a device throws SecurityException when the manifest lacks REQUEST_INSTALL_PACKAGES; apksim answers false
-obj.packageManager.getBackgroundPermissionOptionLabel	all	empty	(b) empty: no system shared libraries, no system strings from the permission controller
-obj.packageManager.getSystemSharedLibraryNames	all	empty	(b) empty: no system shared libraries, no system strings from the permission controller
+obj.packageManager.getBackgroundPermissionOptionLabel	all	empty	(b) empty: no system strings from the permission controller
 obj.sensor.accelerometer.getId	all	>0	(b) sensor ids and additional-info support are apksim's own
 obj.sensor.accelerometer.isAdditionalInfoSupported	all	false	(b) sensor ids and additional-info support are apksim's own
 obj.sensor.gravity.getId	all	>0	(b) sensor ids and additional-info support are apksim's own
@@ -117,7 +116,7 @@ svc.account.getAuthenticatorTypes	all	empty	(b) no account authenticators (no Go
 svc.app_function	all	null	(a) app functions are indexed by AppSearch, which is not simulated: `getSystemService(X)!!` throws
 svc.app_search	all	null	(a) the platform's document index is not simulated, and a service that failed every session would be no better: `getSystemService(X)!!` throws (androidx.appsearch's LocalStorage needs no service)
 svc.appwidget.getInstalledProviders	app,activity	empty	(b) by design: the probe app has no widget, and no other app is installed
-svc.appwidget.isRequestPinAppWidgetSupported	all	false	(b) no widgets and no launcher to pin them
+svc.appwidget.isRequestPinAppWidgetSupported	test	false	(b) by design: a test run has no home screen, and nobody to answer it (docs/internals/app-widgets.md)
 svc.audio.getAllowedCapturePolicy	all	0	(b) AudioManager default: 0 where a device says >0
 svc.audio.getMicrophones	all	empty	(b) no microphone unless `--mic`, so AudioManager lists no input
 svc.audio.isBluetoothScoAvailableOffCall	all	false	(b) AudioManager default: false where a device says true

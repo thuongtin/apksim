@@ -34,9 +34,12 @@ rootProject.name = "ComposeApp"
 
 include(":app")
 include(":uiserver")
+include(":car")
 include(":fixture")
+include(":glasses")
 include(":peer")
 include(":plugin")
 include(":plugin-part")
 include(":probe")
 include(":webrtc")
+include(":xr")
