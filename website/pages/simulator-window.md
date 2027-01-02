@@ -286,7 +286,7 @@ Starting with 0.108.0, apps can open Settings for overlay access and accessibili
 <div class="sim-card-label">Clipboard</div>
 **Two-way sync**
 
-The Android clipboard stays in sync with your Mac's pasteboard in both directions.
+The Android clipboard stays in sync with your Mac's pasteboard in both directions (text). A window in the background picks up the Mac's copy when it becomes active.
 </div>
 <div class="sim-card" markdown>
 <div class="sim-card-label">Outbound links</div>

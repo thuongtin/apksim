@@ -797,6 +797,8 @@ public class Host {
         while ((cmd = heldQuery != null ? heldQuery : Control.QUEUE.poll()) != null) {
           // A query of a screen that builds its accessibility tree only once asked (Flutter's) waits for it, and what came after with it.
           heldQuery = LateTrees.reads(cmd.args) && !controls.hidden() && LateTrees.waking(rootViews(), !cmd.args[0].equals("autofill")) ? cmd : null;
+          // `paste` and `clipboard` wait for the Mac's clipboard to be read the same way: the loop runs on meanwhile.
+          if (SimWindow.awaitsClipboard(cmd.args)) heldQuery = cmd;
           if (heldQuery != null) break;
           // Logged so a scripted session can be followed afterwards. Not each move of a drag (a browser sends one per
           // frame) or the redraws a stream asks for, nor the stats a program reads every second, and not what is typed (CommandLog).
@@ -5614,6 +5616,7 @@ public class Host {
         for (int i = 0; i < count; i++) pendingScript.add(key);
       }
       case "paste" -> {
+        if (SimWindow.takeClipboardUnanswered()) return Answers.failed("error: the Mac's clipboard did not answer");
         return paste(SimWindow.clipboardText());
       }
       case "paste64" -> {

@@ -70,8 +70,8 @@ final class DeviceControls {
   private String recording;
   private String recordingOwner;  // unique to one adb screenrecord invocation, null for a control or menu movie
   private ClipboardManager clipboard;
-  private long clipboardSeen = -1;
   private String clipboardLast;
+  private static final String FROM_MAC = "Mac";  // the label of a clip that came from the Mac's clipboard
   private long slowTickNanos;
   // A window resize by the user waiting to be applied (device pixels), and when the last one was.
   private int resizeW;
@@ -855,20 +855,20 @@ final class DeviceControls {
     followShowTaps();
     if (home != null) home.tick();
     if (DesktopIpc.active || BackgroundWork.used(app) || LazySystemServices.isLoaded("jobscheduler") || ShadowSimJobScheduler.restored()) background().tick();
+    followMacClipboard();
+  }
+
+  /** The Mac's clipboard goes to the app's as it changes, and the app's copies go to the Mac's (macclipboard.m). */
+  private void followMacClipboard() {
     if (SimWindow.isHeadless()) return;
     if (clipboard == null) {
       clipboard = (ClipboardManager) app.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
       clipboard.addPrimaryClipChangedListener(this::appCopied);
     }
-    long count = SimWindow.clipboardChangeCount();
-    if (count == clipboardSeen) return;
-    boolean first = clipboardSeen == -1;
-    clipboardSeen = count;
-    if (first) return;  // what was on the Mac clipboard before launch stays there
-    String text = SimWindow.clipboardText();
+    String text = SimWindow.clipboardSync();
     if (text == null || text.equals(clipboardLast)) return;
     clipboardLast = text;
-    clipboard.setPrimaryClip(ClipData.newPlainText("Mac", text));
+    clipboard.setPrimaryClip(ClipData.newPlainText(FROM_MAC, text));
   }
 
   /**
@@ -928,9 +928,12 @@ final class DeviceControls {
     ClipData clip = clipboard.getPrimaryClip();
     if (clip == null || clip.getItemCount() == 0) return;
     CharSequence text = clip.getItemAt(0).coerceToText(app);
-    if (text == null || text.toString().equals(clipboardLast)) return;
+    // What just came from the Mac is not written back. The app copying that same text again is: the Mac may hold
+    // something newer by now, not read while in the background.
+    CharSequence label = clip.getDescription().getLabel();
+    if (text == null || label != null && FROM_MAC.contentEquals(label) && text.toString().equals(clipboardLast)) return;
     clipboardLast = text.toString();
-    clipboardSeen = SimWindow.setClipboardText(clipboardLast);
+    SimWindow.setClipboardText(clipboardLast);
   }
 
   /**
@@ -1145,6 +1148,7 @@ final class DeviceControls {
           cm.setPrimaryClip(ClipData.newPlainText("apksim", String.join(" ", java.util.Arrays.copyOfRange(a, 2, a.length))));
           return "ok";
         }
+        followMacClipboard();  // Host held the command until the Mac's clipboard had been read
         ClipData clip = cm.getPrimaryClip();
         return clip == null || clip.getItemCount() == 0 ? "(empty)" : String.valueOf(clip.getItemAt(0).coerceToText(app));
       }

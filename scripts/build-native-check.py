@@ -68,7 +68,7 @@ NON_JNI_TARGETS = {"libartmetal.dylib", "libglcache.dylib", "apksim-client", "li
                    "apksim-browser", "apksim-open"}
 
 ALL_SOURCES = [
-    "simwindow.m", "canvas.m", "agentsession.m",
+    "simwindow.m", "canvas.m", "agentsession.m", "macclipboard.m",
     "aaudio.c", "elfloader.c", "bionic.c", "bionic_common.c", "bionic_signals.c",
     "bionic_libc.c", "bionic_fts.c", "bionic_sys.c", "bionic_wchar.c", "bionic_net.c",
     "bionic_events.c", "bionic_inotify.c", "jnibridge.c", "jnigraphics.c", "nativegl.c",
@@ -304,6 +304,8 @@ def run_suite_a() -> None:
             f.write('#include "transitive_hdr.h"\n#define SHARED_V 1\n')
         with open(os.path.join(nat, "elfloader.h"), "w", encoding="utf-8") as f:
             f.write("#define ELFLOADER_H_V 1\n")
+        with open(os.path.join(nat, "macclipboard.h"), "w", encoding="utf-8") as f:
+            f.write("#define MACCLIPBOARD_H_V 1\n")
         with open(os.path.join(nat, "canvas.h"), "w", encoding="utf-8") as f:
             f.write("#define CANVAS_H_V 1\n")
         with open(os.path.join(nat, "foldanim.m"), "w", encoding="utf-8") as f:
@@ -315,6 +317,7 @@ def run_suite_a() -> None:
             "simwindow.m": ['#import "canvas.h"', '#include "foldanim.m"', "#include <jni.h>"],
             "canvas.m": ['#import "canvas.h"', "#include <jni.h>"],
             "agentsession.m": ["#include <jni.h>"],
+            "macclipboard.m": ['#import "macclipboard.h"'],
             "elfloader.c": ['#include "elfloader.h"', "#include <jni.h>"],
             "bionic.c": ['#include "elfloader.h"', '#include "shared_hdr.h"', "#include <jni.h>"],
             "jnibridge.c": ['#include "elfloader.h"', "#include <jni.h>"],
