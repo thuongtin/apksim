@@ -24,7 +24,7 @@ quit() {
   wait "$APP" 2>/dev/null || true
   APP=
 }
-trap 'quit; rm -rf "$TMP"' EXIT
+trap 'quit; [[ -e "$FILE" ]] && chmod 600 "$FILE" 2>/dev/null || true; rm -rf "$TMP"' EXIT
 
 fail() { echo "FAIL $1"; grep -E "componentfixture|component|FATAL|Exception" "$LOG" | head -20 || true; FAILED=1; }
 seen() {  # TEXT: waits for a line of the app or of apksim
@@ -64,6 +64,9 @@ rounds() {  # PREFIX [OPTION...]: the launches an emulator was taken through
   launch component-fixture.apk "$@"
   says "${p}the states are there in onCreate of the next launch" "componentfixture: states $SET"
 
+  launch component-fixture.apk "$@" --env STATES=validate
+  says "${p}invalid, app-only and malformed batch states match Android" "componentfixture: validate ok"
+
   launch component-fixture-update.apk "$@"
   says "${p}a component the new version lacks has no state, the others keep theirs" "componentfixture: states $UPDATED"
 
@@ -89,11 +92,26 @@ launch component-fixture.apk
 says "a file of garbage is ignored and the app opens" "$NEW"
 quit
 cp "$TMP/kept" "$FILE"
-printf 'dev.apksim.componentfixture.Nowhere=2\ndev.apksim.componentfixture.Plain=9\n' >> "$FILE"
+printf 'dev.apksim.componentfixture.Nowhere=2\ndev.apksim.componentfixture.Plain=9\ndev.apksim.componentfixture.Main=3\n' >> "$FILE"
+touch "$(dirname "$FILE")/component-states.123-abcd.tmp"
 launch component-fixture.apk
 says "a class the app lacks and a state that is none are passed over" "componentfixture: states $SET"
 quit
-if grep -qE 'Nowhere|=9' "$FILE"; then fail "the lines passed over are still in the file"; else echo "ok   and leave the file"; fi
+if grep -qE 'Nowhere|=9|=3' "$FILE"; then fail "the lines passed over are still in the file"; else echo "ok   and leave the file"; fi
+if [[ ! -e "$(dirname "$FILE")/component-states.123-abcd.tmp" ]]; then echo "ok   abandoned temp file is swept"; else fail "abandoned temp file stayed"; fi
+
+printf 'dev.apksim.componentfixture.Marker=2\n' > "$FILE"
+cp "$FILE" "$TMP/only-marker"
+chmod 000 "$FILE"
+launch component-fixture.apk --env STATES=set
+says "an unreadable file is ignored and the app opens" "$NEW"
+says "in-memory change still runs when file is unreadable" "componentfixture: did set: $SET"
+quit
+chmod 600 "$FILE"
+if cmp -s "$TMP/only-marker" "$FILE"; then echo "ok   unreadable file is not overwritten"; else fail "unreadable file was overwritten"; fi
+launch component-fixture.apk
+says "once readable again the saved states come back" "componentfixture: states Marker=2- Gone=0+ Off=0- Plain=0+ Batch=0+"
+quit
 
 launch component-fixture.apk --fresh
 says "--fresh starts with the manifest's states" "$NEW"

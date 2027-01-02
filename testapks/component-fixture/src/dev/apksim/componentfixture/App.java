@@ -42,9 +42,54 @@ public class App extends Application {
         pm.setComponentEnabledSettings(List.of(new PackageManager.ComponentEnabledSetting(name(context, "Batch"),
             PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, keep)));
       }
+      case "validate" -> {
+        validate(context, pm, keep);
+        say("validate ok");
+        return;
+      }
       default -> throw new IllegalArgumentException(mode);
     }
     say("did " + mode + ": " + states(context));
+  }
+
+  private static void validate(Context context, PackageManager pm, int keep) {
+    ComponentName marker = name(context, "Marker");
+    ComponentName plain = name(context, "Plain");
+    ComponentName batch = name(context, "Batch");
+    int markerBefore = pm.getComponentEnabledSetting(marker);
+    int plainBefore = pm.getComponentEnabledSetting(plain);
+    int batchBefore = pm.getComponentEnabledSetting(batch);
+    expectIllegal("state 9", () -> pm.setComponentEnabledSetting(marker, 9, keep));
+    expectIllegal("state -1", () -> pm.setComponentEnabledSetting(marker, -1, keep));
+    pm.setComponentEnabledSetting(marker, PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER, keep);
+    pm.setComponentEnabledSetting(marker, PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED, keep);
+    if (pm.getComponentEnabledSetting(marker) != markerBefore) {
+      throw new AssertionError("Marker changed by DISABLED_USER/DISABLED_UNTIL_USED: " + pm.getComponentEnabledSetting(marker));
+    }
+    expectIllegal("empty batch", () -> pm.setComponentEnabledSettings(List.of()));
+    expectIllegal("batch state 9", () -> pm.setComponentEnabledSettings(List.of(
+        new PackageManager.ComponentEnabledSetting(plain, 9, keep))));
+    expectIllegal("duplicate component", () -> pm.setComponentEnabledSettings(List.of(
+        new PackageManager.ComponentEnabledSetting(plain, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, keep),
+        new PackageManager.ComponentEnabledSetting(plain, PackageManager.COMPONENT_ENABLED_STATE_ENABLED, keep))));
+    expectIllegal("conflicting DONT_KILL_APP", () -> pm.setComponentEnabledSettings(List.of(
+        new PackageManager.ComponentEnabledSetting(plain, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, keep),
+        new PackageManager.ComponentEnabledSetting(batch, PackageManager.COMPONENT_ENABLED_STATE_DISABLED, 0))));
+    pm.setComponentEnabledSettings(List.of(
+        new PackageManager.ComponentEnabledSetting(plain, PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER, keep)));
+    if (pm.getComponentEnabledSetting(plain) != plainBefore || pm.getComponentEnabledSetting(batch) != batchBefore) {
+      throw new AssertionError("Rejected or ignored batch changed states: plain="
+          + pm.getComponentEnabledSetting(plain) + " batch=" + pm.getComponentEnabledSetting(batch));
+    }
+  }
+
+  private static void expectIllegal(String what, Runnable action) {
+    try {
+      action.run();
+    } catch (IllegalArgumentException expected) {
+      return;
+    }
+    throw new AssertionError("expected IllegalArgumentException for " + what);
   }
 
   /** Each component's setting, and whether a query that leaves disabled components out has it. */

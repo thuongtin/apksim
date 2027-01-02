@@ -402,13 +402,15 @@ public final class DataSlotTest {
     Vm first = guest();
     try (var slot = DataSlot.open(first, "states", true)) {
       Packages.of(first).enabled.put("check.client.Marker", 2);
+      Packages.of(first).enabled.put("check.client.Ignored", 3);
+      Packages.of(first).enabled.put("check.client", 3);
       DeviceSettings.applySettings(first, List.of("global:marker=1"), false, false);
     }
     Path path = folder.resolve("states-0.bin");
     expect(java.nio.ByteBuffer.wrap(Files.readAllBytes(path)).getInt(), 0x41525403);
     Vm next = guest();
     try (var slot = DataSlot.open(next, "states", false)) {
-      expect(Packages.of(next).keptStates(), java.util.Map.of("check.client.Marker", 2));
+      expect(Packages.of(next).keptStates(), java.util.Map.of("check.client.Marker", 2, "check.client", 3));
       expect(DeviceSettings.snapshot(next), java.util.Map.of("global.marker", "1"));
       Packages.of(next).enabled.clear();
     }

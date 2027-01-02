@@ -660,15 +660,21 @@ state that was every launch here. A large app did so; found by reading its code 
 client id was new at each launch.
 
 - Default engine: `<slot>.device/component-states`, a properties file with a line for each component whose state is not
-  the default (class name, state 1 to 4). It is written whole, synced and renamed into place (`SlotDevice.write`) on the
+  the default (class name, state 1 or 2). It is written whole, synced and renamed into place (`SlotDevice.write`) on the
   calling thread before the call returns, so a process killed afterwards has it, and removed with the last state.
+  `SlotLock.sweep` removes abandoned `component-states.*.tmp` files on the next launch.
   `AppDataSlot.packageInstalled` applies it before `PersistedJobs` and before any of the app's code. So `--fresh`,
   `ctl.py erase`, instance backup, restore and delete cover it as they cover the folder. A line for a class the
-  installed version does not declare, or with a state that is none, is passed over (a device drops the state of a
-  component an update removed) and the file is written again without it; a file that cannot be read is ignored with one line on stderr and replaced at the next
-  change. Robolectric's `ActivityController` enables each activity it starts; that is the runtime's own step and is
-  not saved (`ComponentStates.notTheApps`), so the file holds only what the app chose. The list form goes through the single setter, so it has the same check of the class and is kept too
-  (Robolectric wrote its map directly).
+  installed version does not declare, or with a state other than ENABLED or DISABLED, is passed over (a device drops the
+  state of a component an update removed) and the file is written again without it. A corrupt file (bad UTF-8 or
+  property escapes) is ignored with one line on stderr and replaced at the next change; an unreadable file (such as an
+  I/O or permission error) is logged and leaves saving off for that session so a later change cannot overwrite the saved
+  lines. Robolectric's `ActivityController` enables each activity it starts; that is the runtime's own step and is
+  not saved (`ComponentStates.notTheApps`), so the file holds only what the app chose. Both engines reject states outside
+  0..4 with `IllegalArgumentException` and leave a component unchanged for the application-only states `DISABLED_USER`
+  (3) and `DISABLED_UNTIL_USED` (4), matching AOSP's `PackageManagerService`. The list form checks for an empty list,
+  invalid states, duplicate components or packages, conflicting `DONT_KILL_APP` flags within a package and undeclared
+  classes before applying any entry (Robolectric wrote its map directly).
 - ART: the states are in `Packages.enabled` of the Vm. A named slot (`--data-slots NAME`) keeps them in its image after
   the settings (`DataSlot`, format `0x41525403`, written only when there is a state to keep, so a slot without one stays
   readable by older builds; an older build refuses a slot that has one). A launch without a slot keeps nothing, as for its
