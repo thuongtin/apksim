@@ -145,12 +145,13 @@ Not here: the other ways an app may be let in (a device or profile owner, a carr
 
 ## System.getProperty
 
-The engine's `robolectric.*` switches are null to app code, except in test runs (`--instrument`), by `System.getProperty`,
-by `System.getProperties()` (including `stringPropertyNames`, `entrySet`, `keySet`, `list`, `store`, `storeToXML` and
-`toString`), by what `setProperty` and `clearProperty` say was there, and by `Boolean.getBoolean`, `Integer.getInteger`
-and `Long.getLong` (the translator sends all eight, including `System.setProperties`, to `AppProperties`, which also
-makes them agree with the ART values below). In test runs `System.getProperties()` keeps returning the host's object so
-instrumentation tests can still inspect host `os.name` and `apksim.*`.
+The engine's `robolectric.*` switches are null to app code by `System.getProperty`, by `System.getProperties()`
+(including `stringPropertyNames`, `entrySet`, `keySet`, `list`, `store`, `storeToXML` and `toString`), by what
+`setProperty` and `clearProperty` say was there, and by `Boolean.getBoolean`, `Integer.getInteger` and `Long.getLong`
+(the translator sends all eight, including `System.setProperties`, to `AppProperties`, which also makes them agree with
+the ART values below). In test runs (`--instrument`) they read, write and clear `System`'s own properties, all of them,
+so one property by name and `System.getProperties()` are the same set and a rule that puts properties back can: nothing
+is hidden there.
 
 App code gets ART's values on every device and in test runs: "The Android Project" for the four vendors, "Dalvik", 2.1.0,
 "Android Runtime", 0.9 and so on (`AppProperties`; from libcore's `AndroidHardcodedSystemProperties` and `sun.misc.Version`). A large chat
@@ -162,9 +163,20 @@ Outside test runs, `AppProperties.getProperties()` returns a live `Properties` v
 desktop keys and apply ART values, while writes route through `AppProperties`: normal keys write through to `System` so
 libraries (`http.proxyHost`, etc.) keep working, shadowed keys (`robolectric.*`, desktop keys, `user.home`, `user.dir`)
 stay in an app-side overlay (so setting a key to the same value as the host reads back that value, and clearing it never
-corrupts Robolectric or the host JVM), and fixed ART keys (`os.name`, `java.vm.name`, ...) ignore writes and clears so
-the host's `os.name` is never mutated or cleared. `System.setProperties(p)` applies `p` through the view (including
-`new Properties(System.getProperties())`) without removing host-only or `apksim.*` keys from `System`.
+corrupts Robolectric or the host JVM), and fixed ART keys (`os.name`, `java.vm.name`, ...) ignore writes and removals,
+which answer as libcore's `PropertiesWithNonOverrideableDefaults` does (`remove` and `clearProperty` say null).
+
+`System.setProperties(p)` replaces the app's set, as on a device: a copy of `p` with its defaults, the fixed keys on top,
+and `initial` properties for `null`. The copy has its own view, and giving `setProperties` a view installs that set
+again, so `old = System.getProperties(); System.setProperties(new Properties()); ...; System.setProperties(old)` restores
+the old content, keys cleared meanwhile too. The host's `System` is not swapped for the app's: while a set is replaced it
+holds a `Properties` (`AppProperties.Replaced`) that reads `apksim.*`, `robolectric.*`, the desktop's and fixed keys from
+the host's own object and the rest from the app's set (falling back to the host's value for a key the host has and the
+app never had, so `java.io.tmpdir` stays), and that takes the host's writes. Checked by `scripts/check-app-properties.py`,
+the test app's probe (both engines) and its `SystemPropertiesTest` (`--instrument`, both engines).
+
+ART's engine (`art/`, `GuestSystem`) keeps its own set and installs the app's object as it is. It does not hold the fixed
+keys: a write or `clearProperty` of `os.name` takes effect there.
 
 Objenesis, Mockito, Byte Buddy and MockK get the JVM's own values: they make classes for the VM they run on.
 Calls through reflection (`Method.invoke`, `MethodHandle`) and native JNI (`GetStaticMethodID` / `CallStaticObjectMethod`

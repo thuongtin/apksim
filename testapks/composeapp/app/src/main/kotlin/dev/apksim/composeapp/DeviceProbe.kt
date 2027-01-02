@@ -192,12 +192,18 @@ object DeviceProbe {
       props.setProperty("apksim.probe.view", "v1")
       put("props.view.write", System.getProperty("apksim.probe.view"))
       put("props.view.remove", props.remove("apksim.probe.view")?.toString())
-      val wrapped = java.util.Properties(props)
-      wrapped.setProperty("apksim.probe.setprops", "v2")
-      System.setProperties(wrapped)
-      put("props.setProperties", System.getProperty("apksim.probe.setprops"))
-      System.setProperties(props)
-      System.clearProperty("apksim.probe.setprops")
+      // Replacing them all and putting the old ones back, as a test does: nothing is cleared by hand.
+      val tmp = System.getProperty("java.io.tmpdir")
+      for ((form, defaulted) in listOf("empty" to false, "wrapped" to true)) {
+        val old = System.getProperties()
+        System.setProperties(if (defaulted) java.util.Properties(old) else java.util.Properties())
+        System.setProperty("apksim.probe.$form", "v2")
+        val meanwhile = System.getProperty("apksim.probe.$form")
+        System.setProperties(old)
+        put("props.$form.meanwhile", meanwhile)
+        put("props.$form.left", System.getProperty("apksim.probe.$form"))
+        put("props.$form.tmpdir", (System.getProperty("java.io.tmpdir") == tmp).toString())
+      }
     }
   }
 

@@ -15,14 +15,50 @@ import java.io.PrintWriter;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
+import java.util.Objects;
 import java.util.Properties;
 
 public final class AppPropertiesCheck {
+  /** --instrument: the calls read, write and clear one source, and a test can put what it saved back. */
+  private static void testRun() {
+    System.setProperty("apksim.instrument", "check");
+    AppProperties.beforeApp();
+    String home = System.getProperty("user.home");
+    Properties saved = AppProperties.getProperties();
+    check(saved == System.getProperties(), "a test run has the host's object");
+    for (String key : new String[] {"user.home", "user.dir", "os.name"}) {
+      String one = AppProperties.getProperty(key);
+      String all = AppProperties.getProperties().getProperty(key);
+      Properties copy = new Properties();
+      copy.putAll(saved);
+      AppProperties.setProperties(copy);
+      AppProperties.setProperty(key, "/changed");
+      check("/changed".equals(AppProperties.getProperties().getProperty(key)), key + ": set, read by getProperties");
+      if (!key.equals("os.name")) check("/changed".equals(AppProperties.getProperty(key)), key + ": set, read by getProperty");
+      AppProperties.setProperties(saved);
+      check(Objects.equals(one, AppProperties.getProperty(key)), key + ": restored, getProperty " + AppProperties.getProperty(key));
+      check(Objects.equals(all, AppProperties.getProperties().getProperty(key)), key + ": restored, getProperties");
+    }
+    AppProperties.setProperties(new Properties(saved));
+    AppProperties.clearProperty("user.home");
+    AppProperties.getProperties().setProperty("user.home", "/p");
+    check("/p".equals(AppProperties.getProperty("user.home")), "cleared, then set through getProperties");
+    AppProperties.clearProperty("user.home");
+    check(System.getProperties().get("user.home") == null, "clearProperty clears System's");
+    AppProperties.setProperties(saved);
+    check(Objects.equals(home, System.getProperty("user.home")), "host user.home restored");
+  }
+
   private static void check(boolean ok, String msg) {
     if (!ok) throw new AssertionError(msg);
   }
 
   public static void main(String[] args) throws Exception {
+    if (args.length > 0) {
+      testRun();
+      System.out.println("AppPropertiesCheck: test run ok");
+      return;
+    }
     String hostOs = System.getProperty("os.name");
     check(hostOs != null && !hostOs.isEmpty(), "host os.name missing");
     System.setProperty("robolectric.offline", "true");
@@ -35,7 +71,7 @@ public final class AppPropertiesCheck {
     check("Linux".equals(AppProperties.setProperty("os.name", "Mutated")), "setProperty os.name return");
     check("Linux".equals(AppProperties.getProperty("os.name")), "os.name unchanged after set");
     check(hostOs.equals(System.getProperty("os.name")), "host os.name must stay " + hostOs + ", got " + System.getProperty("os.name"));
-    check("Linux".equals(AppProperties.clearProperty("os.name")), "clearProperty os.name return");
+    check(AppProperties.clearProperty("os.name") == null, "clearProperty of a fixed key says null, as libcore does");
     check("Linux".equals(AppProperties.getProperty("os.name")), "os.name unchanged after clear");
     check(hostOs.equals(System.getProperty("os.name")), "host os.name must not be cleared");
 
@@ -80,7 +116,7 @@ public final class AppPropertiesCheck {
     check(System.getProperty("custom.prop") == null, "custom.prop removed from real System");
     check("Linux".equals(view.put("os.name", "Bad")), "view.put os.name ignored");
     check(hostOs.equals(System.getProperty("os.name")), "host os.name untouched after view.put");
-    check("Linux".equals(view.remove("os.name")), "view.remove os.name ignored");
+    check(view.remove("os.name") == null, "view.remove os.name ignored");
     check(hostOs.equals(System.getProperty("os.name")), "host os.name untouched after view.remove");
     view.load(new StringReader("loaded.key=loaded.val\n"));
     check("loaded.val".equals(System.getProperty("loaded.key")), "view.load reaches System");
@@ -163,6 +199,71 @@ public final class AppPropertiesCheck {
       System.setProperties(origSys);
     }
 
+    // 9. Put the old properties back after replacing them all, with nothing cleaned up by hand.
+    AppProperties.beforeApp();
+    for (boolean defaulted : new boolean[] {false, true}) {
+      String form = defaulted ? "new Properties(old)" : "new Properties()";
+      Properties old = AppProperties.getProperties();
+      AppProperties.setProperty("kept.key", "k");
+      java.util.Map<Object, Object> before = new java.util.HashMap<>(old);
+      String hostTmp = System.getProperty("java.io.tmpdir");
+      AppProperties.setProperties(defaulted ? new Properties(old) : new Properties());
+      AppProperties.setProperty("temp.key", "t");
+      AppProperties.getProperties().setProperty("temp.view.key", "t");
+      AppProperties.setProperty("http.proxyHost", "proxy.invalid");
+      AppProperties.clearProperty("kept.key");
+      check(hostTmp.equals(System.getProperty("java.io.tmpdir")), form + ": the host keeps java.io.tmpdir meanwhile");
+      check("proxy.invalid".equals(System.getProperty("http.proxyHost")), form + ": the host sees the app's new keys");
+      check("dev.apksim.check".equals(System.getProperty("apksim.package")), form + ": the host keeps apksim.*");
+      check(AppProperties.getProperty("robolectric.offline") == null, form + ": engine key hidden meanwhile");
+      check(AppProperties.getProperties().stringPropertyNames().stream().noneMatch(k -> k.startsWith("robolectric.")),
+          form + ": engine key listed meanwhile");
+      check(defaulted == (AppProperties.getProperty("java.io.tmpdir") != null), form + ": what the app has meanwhile");
+      AppProperties.setProperties(old);
+      check(hostTmp.equals(AppProperties.getProperty("java.io.tmpdir")), form + ": java.io.tmpdir is back");
+      check(AppProperties.getProperty("temp.key") == null && AppProperties.getProperty("temp.view.key") == null
+          && AppProperties.getProperty("http.proxyHost") == null, form + ": temporary keys are gone");
+      check("k".equals(AppProperties.getProperty("kept.key")), form + ": a cleared key is back");
+      check(before.equals(new java.util.HashMap<>(AppProperties.getProperties())), form + ": the old content exactly");
+      check(System.getProperty("http.proxyHost") == null && System.getProperty("temp.key") == null, form + ": host clean");
+      AppProperties.clearProperty("kept.key");
+    }
+    check(new Properties(AppProperties.getProperties()).stringPropertyNames().contains("os.name"), "a view's names as defaults");
+
+    // 10. Streams while another thread writes, and small parts of the contract.
+    Properties live = AppProperties.getProperties();
+    java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
+    Thread writer = new Thread(() -> {
+      for (int i = 0; !stop.get(); i++) {
+        live.setProperty("churn." + i % 64, "v");
+        live.remove("churn." + (i + 32) % 64);
+      }
+    });
+    writer.start();
+    try {
+      for (int i = 0; i < 3000; i++) {
+        live.entrySet().stream().toList();
+        live.keySet().stream().toArray();
+        live.values().stream().toList();
+      }
+    } finally {
+      stop.set(true);
+      writer.join();
+    }
+    live.setProperty("e.key", "e.val");
+    check(live.entrySet().stream().anyMatch(e -> "e.key=e.val".equals(e.toString())), "Entry.toString");
+    check(!live.entrySet().contains(new java.util.AbstractMap.SimpleEntry<Object, Object>("absent.key", null)), "contains a null value");
+    boolean npe = false;
+    try { live.keySet().remove(null); } catch (NullPointerException expected) { npe = true; }
+    check(npe, "keySet().remove(null) throws");
+    check(!live.remove("os.name", "Linux"), "remove(fixed, value)");
+    check(!live.replace("os.name", "Linux", "x"), "replace(fixed, old, new)");
+    check(live.compute("os.name", (k, v) -> "x") == null, "compute(fixed)");
+    check("Linux".equals(live.computeIfPresent("os.name", (k, v) -> null)), "computeIfPresent(fixed)");
+    check("Linux".equals(live.merge("os.name", "x", (a, b) -> b)), "merge(fixed)");
+    check(!live.keySet().remove("os.name"), "keySet().remove(fixed)");
+    check("Linux".equals(live.getProperty("os.name")) && hostOs.equals(System.getProperty("os.name")), "os.name untouched");
+
     System.out.println("AppPropertiesCheck: ok");
   }
 }
@@ -177,7 +278,9 @@ def main():
         src = Path(tmp) / "AppPropertiesCheck.java"
         src.write_text(JAVA_TEST)
         subprocess.run([jdk / "javac", "-cp", f"{jar}:{ROOT}/work/runtime/lib/*", "-d", tmp, src], check=True)
-        subprocess.run([jdk / "java", "-cp", f"{tmp}:{jar}:{ROOT}/work/runtime/lib/*", "dev.apksim.AppPropertiesCheck"], check=True)
+        for args in ([], ["--instrument"]):
+            subprocess.run([jdk / "java", "-cp", f"{tmp}:{jar}:{ROOT}/work/runtime/lib/*", "dev.apksim.AppPropertiesCheck", *args],
+                           check=True)
 
 
 if __name__ == "__main__":

@@ -19,6 +19,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
+import java.util.Spliterator;
+import java.util.Spliterators;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
@@ -39,7 +41,11 @@ import java.util.function.Function;
  * <p>The engine's {@code robolectric.*} switches are hidden from app code outside test runs, including through
  * {@code System.getProperties()}, while staying untouched in the host's {@code System} properties so Robolectric and
  * the JDK keep their own behavior. Fixed ART properties ({@code os.name}, {@code java.vm.name}, ...) cannot be mutated
- * or cleared on the host JVM by app code.
+ * or cleared on the host JVM by app code. An app that replaces all of them ({@code System.setProperties}) gets a set of
+ * its own, and the host's object is kept as it was for when the app puts the old one back.
+ *
+ * <p>A test run reads, writes and clears the host's {@code System} properties, and {@code System.getProperties()} is the
+ * host's object: tests save, replace and restore them, and read {@code apksim.*} and the host's {@code os.name} there.
  */
 public final class AppProperties {
   private AppProperties() {}
@@ -68,34 +74,18 @@ public final class AppProperties {
   /** Sentinel marking a shadowed or host-protected key that app code explicitly cleared. */
   private static final Object CLEARED = new Object();
 
-  /** Private identity token to detect {@code new Properties(System.getProperties())} without reflection. */
-  private static final String VIEW_PROBE = new String("dev.apksim.AppProperties.VIEW_PROBE");
+  /** Whether this is a test run, as it was before app code could replace the properties that say so. */
+  private static volatile boolean testRun = TestActivities.testRun();
 
-  /** App-side values for shadowed keys (robolectric.*, DESKTOP, user.home, user.dir) and cleared host-protected keys. */
-  private static final ConcurrentHashMap<String, Object> appOverrides = new ConcurrentHashMap<>();
-
-  /** Live filtered view returned by {@link #getProperties()} outside test runs. */
-  private static final AppPropertiesView VIEW = new AppPropertiesView();
+  /** The view of the host's own properties, which the app has until it replaces them. */
+  private static final AppPropertiesView VIEW = new AppPropertiesView(null);
 
   /** Snapshot of ordinary writable properties before app code runs, used by {@link #setProperties(Properties)} on null. */
   private static volatile Map<Object, Object> initialOrdinary = captureOrdinary();
 
   public static String getProperty(String key) {
     checkKey(key);
-    String fixed = fixedProperty(key);
-    if (fixed != null) return fixed;
-    if (isShadowed(key)) {
-      Object v = appOverrides.get(key);
-      if (v == CLEARED) return null;
-      if (v != null) return v instanceof String s ? s : null;
-      return defaultShadowed(key);
-    }
-    if ("http.agent".equals(key)) {
-      String v = System.getProperty(key);
-      return v != null ? v : userAgent();
-    }
-    if (appOverrides.get(key) == CLEARED) return null;
-    return System.getProperty(key);
+    return testRun ? testRunProperty(key) : current().read(key);
   }
 
   public static String getProperty(String key, String def) {
@@ -106,60 +96,104 @@ public final class AppProperties {
   public static String setProperty(String key, String value) {
     checkKey(key);
     Objects.requireNonNull(value);
-    Object prev = putObject(key, value);
+    if (testRun) {
+      boolean ours = answersOtherwise(key);
+      String mine = ours ? testRunProperty(key) : null;
+      String was = System.setProperty(key, value);
+      return ours ? mine : was;
+    }
+    Object prev = current().putObject(key, value);
     return prev instanceof String s ? s : null;
   }
 
   public static String clearProperty(String key) {
     checkKey(key);
-    Object prev = removeObject(key);
+    if (testRun) {
+      boolean ours = answersOtherwise(key);
+      String mine = ours ? testRunProperty(key) : null;
+      String was = System.clearProperty(key);
+      return ours ? mine : was;
+    }
+    Object prev = current().removeObject(key);
     return prev instanceof String s ? s : null;
   }
 
   public static Properties getProperties() {
-    // Instrumentation tests under --instrument read System.getProperties() to check host os.name and apksim.*.
-    return TestActivities.testRun() ? System.getProperties() : VIEW;
+    if (testRun) return System.getProperties();
+    return current();
   }
 
   public static void setProperties(Properties props) {
-    if (TestActivities.testRun()) {
+    if (testRun) {
       System.setProperties(props);
       return;
     }
-    if (props == VIEW) return;
     synchronized (VIEW) {
-      if (props == null) {
-        appOverrides.clear();
-        Map<Object, Object> initial = initialOrdinary;
-        for (Object key : new java.util.ArrayList<>(System.getProperties().keySet())) {
-          if (key instanceof String s && (FIXED_KEY_SET.contains(s) || isShadowed(s) || isHostProtected(s))) continue;
-          if (!initial.containsKey(key)) System.getProperties().remove(key);
-        }
-        for (Map.Entry<Object, Object> e : initial.entrySet()) {
-          System.getProperties().put(e.getKey(), e.getValue());
-        }
-        return;
-      }
-      Map<Object, Object> incoming = new LinkedHashMap<>();
-      // If props was created with new Properties(System.getProperties()), JDK's stringPropertyNames() reads
-      // defaults.map directly (which is empty on VIEW), so seed incoming from VIEW's live snapshot first.
-      if (props.getProperty(VIEW_PROBE) == VIEW_PROBE) {
-        incoming.putAll(VIEW.snapshot());
-      }
-      for (String name : props.stringPropertyNames()) {
-        String value = props.getProperty(name);
-        if (value != null) incoming.put(name, value);
-      }
-      for (Map.Entry<Object, Object> e : props.entrySet()) {
-        incoming.put(e.getKey(), e.getValue());
-      }
-      for (Object key : VIEW.snapshot().keySet()) {
-        if (!incoming.containsKey(key)) VIEW.remove(key);
-      }
-      for (Map.Entry<Object, Object> e : incoming.entrySet()) {
-        if (e.getKey() != null && e.getValue() != null) VIEW.put(e.getKey(), e.getValue());
-      }
+      Properties host = host();
+      // One of the views is put back as it is. Anything else is copied, as libcore's setProperties does: a new set.
+      AppPropertiesView next = props instanceof AppPropertiesView view ? view
+          : props instanceof Replaced replaced ? replaced.view
+          : copy(props != null ? props : initial());
+      System.setProperties(next == VIEW ? host : new Replaced(host, next, initialOrdinary.keySet()));
     }
+  }
+
+  /** What the app has now. */
+  private static AppPropertiesView current() {
+    return System.getProperties() instanceof Replaced replaced ? replaced.view : VIEW;
+  }
+
+  /** The host's own object, also while the app's replacement is installed over it. */
+  private static Properties host() {
+    Properties now = System.getProperties();
+    return now instanceof Replaced replaced ? replaced.host : now;
+  }
+
+  private static AppPropertiesView copy(Properties props) {
+    Map<Object, Object> incoming = new LinkedHashMap<>();
+    // With the defaults' too (new Properties(System.getProperties())), which a device drops: apps have had them here.
+    for (String name : props.stringPropertyNames()) {
+      String value = props.getProperty(name);
+      if (value != null) incoming.put(name, value);
+    }
+    incoming.putAll(props);
+    AppPropertiesView view = new AppPropertiesView(new Properties());
+    incoming.forEach(view::put);
+    return view;
+  }
+
+  /** What the app starts with, for {@code setProperties(null)}. */
+  private static Properties initial() {
+    Properties out = new Properties();
+    out.putAll(initialOrdinary);
+    return out;
+  }
+
+  /** A test run's getProperty: ART's values over the host's, which the test may have set. */
+  private static String testRunProperty(String key) {
+    String android = testRunAndroid(key);
+    if (android != null) return android;
+    if (DESKTOP.contains(key)) return changed(key, null);
+    return System.getProperty(key);
+  }
+
+  private static String testRunAndroid(String key) {
+    return switch (key) {
+      case "user.home" -> changed(key, "");  // Android lets an app set this one
+      case "user.dir" -> changed(key, "/");
+      case "http.agent" -> System.getProperty(key) == null ? userAgent() : null;
+      default -> fixedProperty(key);
+    };
+  }
+
+  /** Whether a test run's getProperty says something else than System does for this one. */
+  private static boolean answersOtherwise(String key) {
+    return DESKTOP.contains(key) || testRunAndroid(key) != null;
+  }
+
+  private static String changed(String key, String android) {
+    String now = System.getProperty(key);
+    return Objects.equals(now, hosts.get(key)) ? android : now;
   }
 
   public static boolean getBoolean(String key) {
@@ -218,67 +252,6 @@ public final class AppProperties {
     if (key.isEmpty()) throw new IllegalArgumentException("key can't be empty");
   }
 
-  private static Object getObject(String key) {
-    String fixed = fixedProperty(key);
-    if (fixed != null) return fixed;
-    if (isShadowed(key)) {
-      Object v = appOverrides.get(key);
-      if (v == CLEARED) return null;
-      return v != null ? v : defaultShadowed(key);
-    }
-    if ("http.agent".equals(key)) {
-      Object v = System.getProperties().get(key);
-      return v != null ? v : userAgent();
-    }
-    if (appOverrides.get(key) == CLEARED) return null;
-    return System.getProperties().get(key);
-  }
-
-  private static Object putObject(String key, Object value) {
-    synchronized (VIEW) {
-      String fixed = fixedProperty(key);
-      if (fixed != null) return fixed;  // Never overwrite host os.name, java.vm.name, etc.
-      if (isShadowed(key)) {
-        Object prev = appOverrides.put(key, value);
-        if (prev == CLEARED) return null;
-        return prev != null ? prev : defaultShadowed(key);
-      }
-      if ("http.agent".equals(key)) {
-        Object prev = System.getProperties().put(key, value);
-        return prev != null ? prev : userAgent();
-      }
-      boolean wasCleared = appOverrides.remove(key, CLEARED);
-      Object prev = System.getProperties().put(key, value);
-      return wasCleared ? null : prev;
-    }
-  }
-
-  private static Object removeObject(String key) {
-    synchronized (VIEW) {
-      String fixed = fixedProperty(key);
-      if (fixed != null) return fixed;  // Never clear host os.name, java.vm.name, etc.
-      if (isShadowed(key)) {
-        String def = defaultShadowed(key);
-        if (def != null) {
-          Object prev = appOverrides.put(key, CLEARED);
-          if (prev == CLEARED) return null;
-          return prev != null ? prev : def;
-        }
-        Object prev = appOverrides.remove(key);
-        return prev == CLEARED ? null : prev;
-      }
-      if ("http.agent".equals(key)) {
-        Object prev = System.getProperties().remove(key);
-        return prev != null ? prev : userAgent();
-      }
-      if (isHostProtected(key)) {
-        Object prev = appOverrides.put(key, CLEARED);
-        return prev == CLEARED ? null : System.getProperties().get(key);
-      }
-      return System.getProperties().remove(key);
-    }
-  }
-
   private static String fixedProperty(String key) {
     return switch (key) {
       case "os.name" -> "Linux";
@@ -302,6 +275,10 @@ public final class AppProperties {
     };
   }
 
+  private static boolean isFixed(Object key) {
+    return key instanceof String s && FIXED_KEY_SET.contains(s);
+  }
+
   private static boolean isShadowed(String key) {
     return engines(key) || DESKTOP.contains(key) || "user.home".equals(key) || "user.dir".equals(key);
   }
@@ -319,14 +296,15 @@ public final class AppProperties {
 
   /** One that the engine under the app reads: no device has it. A test run sees them, as it did. */
   private static boolean engines(String key) {
-    return key.startsWith("robolectric.") && !TestActivities.testRun();
+    return key.startsWith("robolectric.");
   }
 
-  /** The host's values of user.home and user.name, captured before app code runs. */
+  /** The host's values of the properties an app may set over, captured before app code runs. */
   private static volatile Map<String, String> hosts = hosts();
 
   private static Map<String, String> hosts() {
     Map<String, String> out = new java.util.HashMap<>();
+    for (String k : DESKTOP) out.put(k, System.getProperty(k));
     out.put("user.home", System.getProperty("user.home"));
     out.put("user.dir", System.getProperty("user.dir"));
     out.put("user.name", System.getProperty("user.name"));
@@ -348,7 +326,9 @@ public final class AppProperties {
   /** Before any app code (Main): clear previous launch overrides and refresh host values for a standby. */
   static void beforeApp() {
     synchronized (VIEW) {
-      appOverrides.clear();
+      testRun = TestActivities.testRun();
+      if (System.getProperties() instanceof Replaced replaced) System.setProperties(replaced.host);
+      VIEW.overrides.clear();
       hosts = hosts();
       initialOrdinary = captureOrdinary();
     }
@@ -388,20 +368,94 @@ public final class AppProperties {
   }
 
   /**
-   * Live filtered view of {@link System#getProperties()} for app code: reads filter out engine/desktop keys and apply
-   * ART values, while writes route through {@link AppProperties} so normal keys reach {@code System} and fixed/engine
-   * keys never corrupt the host JVM.
+   * The app's view of a set of properties: reads filter out engine/desktop keys and apply ART values, writes of those
+   * and of fixed keys never reach the set. The set is the host's own until the app replaces it ({@link #copy}).
    */
   private static final class AppPropertiesView extends Properties {
+    /** The app's replacement set, or null for the host's own. */
+    private final Properties replacement;
+
+    /** App-side values for shadowed keys (robolectric.*, DESKTOP, user.home, user.dir) and cleared host-protected keys. */
+    final ConcurrentHashMap<String, Object> overrides = new ConcurrentHashMap<>();
+
+    AppPropertiesView(Properties replacement) {
+      this.replacement = replacement;
+    }
+
+    Properties store() {
+      return replacement != null ? replacement : host();
+    }
+
+    String read(String key) {
+      String fixed = fixedProperty(key);
+      if (fixed != null) return fixed;
+      if (isShadowed(key)) {
+        Object v = overrides.get(key);
+        if (v == CLEARED) return null;
+        if (v != null) return v instanceof String s ? s : null;
+        return defaultShadowed(key);
+      }
+      if (overrides.get(key) == CLEARED) return null;
+      String v = store().getProperty(key);
+      return v == null && "http.agent".equals(key) ? userAgent() : v;
+    }
+
+    private Object getObject(String key) {
+      String fixed = fixedProperty(key);
+      if (fixed != null) return fixed;
+      if (isShadowed(key)) {
+        Object v = overrides.get(key);
+        if (v == CLEARED) return null;
+        return v != null ? v : defaultShadowed(key);
+      }
+      if (overrides.get(key) == CLEARED) return null;
+      Object v = store().get(key);
+      return v == null && "http.agent".equals(key) ? userAgent() : v;
+    }
+
+    synchronized Object putObject(String key, Object value) {
+      String fixed = fixedProperty(key);
+      if (fixed != null) return fixed;  // Never overwrite host os.name, java.vm.name, etc.
+      if (isShadowed(key)) {
+        Object prev = overrides.put(key, value);
+        if (prev == CLEARED) return null;
+        return prev != null ? prev : defaultShadowed(key);
+      }
+      boolean wasCleared = overrides.remove(key, CLEARED);
+      Object prev = store().put(key, value);
+      if (wasCleared) return null;
+      return prev == null && "http.agent".equals(key) ? userAgent() : prev;
+    }
+
+    synchronized Object removeObject(String key) {
+      if (FIXED_KEY_SET.contains(key)) return null;  // as libcore's PropertiesWithNonOverrideableDefaults answers
+      if (isShadowed(key)) {
+        String def = defaultShadowed(key);
+        if (def != null) {
+          Object prev = overrides.put(key, CLEARED);
+          if (prev == CLEARED) return null;
+          return prev != null ? prev : def;
+        }
+        Object prev = overrides.remove(key);
+        return prev == CLEARED ? null : prev;
+      }
+      if (replacement == null && isHostProtected(key)) {
+        Object prev = overrides.put(key, CLEARED);
+        return prev == CLEARED ? null : store().get(key);
+      }
+      Object prev = store().remove(key);
+      return prev == null && "http.agent".equals(key) ? userAgent() : prev;
+    }
+
     Properties snapshot() {
       Properties snap = new Properties();
-      for (Map.Entry<Object, Object> e : System.getProperties().entrySet()) {
+      for (Map.Entry<Object, Object> e : store().entrySet()) {
         Object k = e.getKey();
         Object v = e.getValue();
         if (k == null || v == null) continue;
         if (k instanceof String s) {
           if (fixedProperty(s) != null || isShadowed(s)) continue;
-          if (appOverrides.get(s) == CLEARED) continue;
+          if (overrides.get(s) == CLEARED) continue;
         }
         snap.put(k, v);
       }
@@ -414,7 +468,7 @@ public final class AppProperties {
       if (home != null) snap.put("user.home", home);
       Object dir = getObject("user.dir");
       if (dir != null) snap.put("user.dir", dir);
-      for (Map.Entry<String, Object> e : appOverrides.entrySet()) {
+      for (Map.Entry<String, Object> e : overrides.entrySet()) {
         Object v = e.getValue();
         if (v != CLEARED) snap.put(e.getKey(), v);
       }
@@ -423,7 +477,6 @@ public final class AppProperties {
 
     @Override
     public String getProperty(String key) {
-      if (key == VIEW_PROBE) return VIEW_PROBE;
       Object v = get(key);
       return v instanceof String s ? s : null;
     }
@@ -443,7 +496,7 @@ public final class AppProperties {
     public Object get(Object key) {
       Objects.requireNonNull(key);
       if (key instanceof String s) return getObject(s);
-      return System.getProperties().get(key);
+      return store().get(key);
     }
 
     @Override
@@ -472,14 +525,14 @@ public final class AppProperties {
       Objects.requireNonNull(key);
       Objects.requireNonNull(value);
       if (key instanceof String s) return putObject(s, value);
-      return System.getProperties().put(key, value);
+      return store().put(key, value);
     }
 
     @Override
     public synchronized Object remove(Object key) {
       Objects.requireNonNull(key);
       if (key instanceof String s) return removeObject(s);
-      return System.getProperties().remove(key);
+      return store().remove(key);
     }
 
     @Override
@@ -538,9 +591,12 @@ public final class AppProperties {
             }
           };
         }
+        @Override public Spliterator<Object> spliterator() {
+          return Spliterators.spliteratorUnknownSize(iterator(), Spliterator.DISTINCT);  // not sized: size() is another snapshot's
+        }
         @Override public int size() { return AppPropertiesView.this.size(); }
         @Override public boolean contains(Object o) { return AppPropertiesView.this.containsKey(o); }
-        @Override public boolean remove(Object o) { return o != null && AppPropertiesView.this.remove(o) != null; }
+        @Override public boolean remove(Object o) { return AppPropertiesView.this.remove(o) != null; }
         @Override public void clear() { AppPropertiesView.this.clear(); }
       };
     }
@@ -564,6 +620,9 @@ public final class AppProperties {
               lastKey = null;
             }
           };
+        }
+        @Override public Spliterator<Object> spliterator() {
+          return Spliterators.spliteratorUnknownSize(iterator(), 0);  // not sized: size() is another snapshot's
         }
         @Override public int size() { return AppPropertiesView.this.size(); }
         @Override public boolean contains(Object o) { return AppPropertiesView.this.containsValue(o); }
@@ -600,6 +659,9 @@ public final class AppProperties {
                 @Override public int hashCode() {
                   return Objects.hashCode(e.getKey()) ^ Objects.hashCode(val);
                 }
+                @Override public String toString() {
+                  return e.getKey() + "=" + val;
+                }
               };
             }
             @Override public void remove() {
@@ -609,10 +671,13 @@ public final class AppProperties {
             }
           };
         }
+        @Override public Spliterator<Map.Entry<Object, Object>> spliterator() {
+          return Spliterators.spliteratorUnknownSize(iterator(), Spliterator.DISTINCT);  // not sized: size() is another snapshot's
+        }
         @Override public int size() { return AppPropertiesView.this.size(); }
         @Override public boolean contains(Object o) {
           if (!(o instanceof Map.Entry<?, ?> e) || e.getKey() == null) return false;
-          return Objects.equals(AppPropertiesView.this.get(e.getKey()), e.getValue());
+          return e.getValue() != null && e.getValue().equals(AppPropertiesView.this.get(e.getKey()));
         }
         @Override public boolean remove(Object o) {
           if (!(o instanceof Map.Entry<?, ?> e) || e.getKey() == null || e.getValue() == null) return false;
@@ -708,7 +773,7 @@ public final class AppProperties {
     @Override
     public synchronized boolean remove(Object key, Object value) {
       Objects.requireNonNull(key);
-      if (value == null) return false;
+      if (value == null || isFixed(key)) return false;
       Object cur = get(key);
       if (!Objects.equals(cur, value)) return false;
       remove(key);
@@ -720,6 +785,7 @@ public final class AppProperties {
       Objects.requireNonNull(key);
       Objects.requireNonNull(oldValue);
       Objects.requireNonNull(newValue);
+      if (isFixed(key)) return false;
       Object cur = get(key);
       if (!Objects.equals(cur, oldValue)) return false;
       put(key, newValue);
@@ -750,7 +816,7 @@ public final class AppProperties {
       Objects.requireNonNull(key);
       Objects.requireNonNull(remappingFunction);
       Object cur = get(key);
-      if (cur == null) return null;
+      if (cur == null || isFixed(key)) return cur;
       Object next = remappingFunction.apply(key, cur);
       if (next != null) put(key, next);
       else remove(key);
@@ -761,6 +827,7 @@ public final class AppProperties {
     public synchronized Object compute(Object key, BiFunction<? super Object, ? super Object, ?> remappingFunction) {
       Objects.requireNonNull(key);
       Objects.requireNonNull(remappingFunction);
+      if (isFixed(key)) return null;
       Object cur = get(key);
       Object next = remappingFunction.apply(key, cur);
       if (next != null) put(key, next);
@@ -774,6 +841,7 @@ public final class AppProperties {
       Objects.requireNonNull(value);
       Objects.requireNonNull(remappingFunction);
       Object cur = get(key);
+      if (isFixed(key)) return cur;
       Object next = cur == null ? value : remappingFunction.apply(cur, value);
       if (next != null) put(key, next);
       else remove(key);
@@ -805,5 +873,58 @@ public final class AppProperties {
     private Object writeReplace() {
       return snapshot();
     }
+  }
+
+  /**
+   * What {@code System} has while the app has replaced its properties: the app's values, so that the host's proxy
+   * selector and the like follow them, over the host's own keys, which an app's new set lacks (java.io.tmpdir,
+   * apksim.*, robolectric.*). Writes through it are the host's or an exempt library's, and go to the host's object.
+   */
+  private static final class Replaced extends Properties {
+    final Properties host;
+    final AppPropertiesView view;
+    private final Set<Object> hostKeys = ConcurrentHashMap.newKeySet();
+
+    Replaced(Properties host, AppPropertiesView view, Set<Object> hostKeys) {
+      this.host = host;
+      this.view = view;
+      this.hostKeys.addAll(hostKeys);
+    }
+
+    private static boolean hostOnly(String key) {
+      // apksim.* first, and no computed values: both would read properties through this again.
+      return isHostProtected(key) || engines(key) || DESKTOP.contains(key) || FIXED_KEY_SET.contains(key)
+          || "user.home".equals(key) || "user.dir".equals(key);
+    }
+
+    @Override
+    public Object get(Object key) {
+      if (key instanceof String s && hostOnly(s)) return host.get(key);
+      Object v = view.store().get(key);
+      return v != null || !hostKeys.contains(key) ? v : host.get(key);
+    }
+
+    @Override
+    public String getProperty(String key) {
+      return get(key) instanceof String s ? s : null;
+    }
+
+    @Override public Object getOrDefault(Object key, Object def) {
+      Object v = get(key);
+      return v != null ? v : def;
+    }
+
+    @Override public boolean containsKey(Object key) { return get(key) != null; }
+    @Override public synchronized Object put(Object key, Object value) {
+      hostKeys.add(key);
+      return host.put(key, value);
+    }
+    @Override public synchronized Object remove(Object key) { return host.remove(key); }
+    @Override public Set<String> stringPropertyNames() { return host.stringPropertyNames(); }
+    @Override public Enumeration<?> propertyNames() { return host.propertyNames(); }
+    @Override public Set<Object> keySet() { return host.keySet(); }
+    @Override public Set<Map.Entry<Object, Object>> entrySet() { return host.entrySet(); }
+    @Override public int size() { return host.size(); }
+    @Override public boolean isEmpty() { return host.isEmpty(); }
   }
 }

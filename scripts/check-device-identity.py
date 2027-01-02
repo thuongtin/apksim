@@ -397,7 +397,9 @@ def names(lines, stages, props, banner, device, art=False):
             continue
         expected = [("property.offline.readback", "true"), ("property.offline.propsReadback", "true"),
                     ("property.offline.cleared", "true"), ("props.os.name", "Linux"),
-                    ("props.java.vm.name", "Dalvik"), ("props.view.remove", "v1"), ("props.setProperties", "v2")]
+                    ("props.java.vm.name", "Dalvik"), ("props.view.remove", "v1")]
+        for form in ("empty", "wrapped"):  # a replaced set, then the old one put back
+            expected += [(f"props.{form}.meanwhile", "v2"), (f"props.{form}.left", "<null>"), (f"props.{form}.tmpdir", "true")]
         if not art:  # ART's GuestSystem.getProperties() clones when adding live keys
             expected.append(("props.view.write", "v1"))
         for key, want in expected:
