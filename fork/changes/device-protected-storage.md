@@ -1,6 +1,6 @@
 # An app's device protected storage is kept
 
-- PR: #188 on thuongtin/apksim
+- PR: #189 on thuongtin/apksim
 - Why: what an app wrote through `createDeviceProtectedStorageContext()` was gone at the next launch (default engine), or
   was the same folder as its other data (ART). Push, job and direct boot libraries keep state there.
 - Behavior to keep:
