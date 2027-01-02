@@ -37,7 +37,11 @@ final class Contexts {
   }
 
   static Obj activityBase(Vm vm) { return make(vm, Visual.UI); }
-  static Obj derived(Vm vm, Obj base) { return make(vm, visual(base)); }
+  static Obj derived(Vm vm, Obj base) {
+    Obj made = make(vm, visual(base));
+    if (deviceProtected(base)) Beans.set(made, DEVICE_PROTECTED, 1);
+    return made;
+  }
 
   /** The resources of a context: its own for another configuration, or those of what it wraps. Null is the app's. */
   private static Obj own(Obj context) {
@@ -162,6 +166,16 @@ final class Contexts {
     return method.startsWith("<init>") ? Platform.MISSING : wrapped(vm, method, self, a);
   }
 
+  private static final String DEVICE_PROTECTED = "@deviceProtected";
+
+  /** Whether a context, or the context it wraps, is one of the device protected storage area. */
+  static boolean deviceProtected(Obj context) {
+    for (Obj at = context; at != null; at = at.data instanceof Obj base ? base : at.data instanceof Screen screen ? screen.base : null) {
+      if (at.fields != null && at.fields.containsKey(DEVICE_PROTECTED)) return true;
+    }
+    return false;
+  }
+
   static Object call(Vm vm, String owner, String method, Obj self, Object[] a) {
     if (self == null) return Platform.MISSING;
     if (owner.equals(THEMED) || owner.equals(WRAPPER)) return wrapper(vm, method, self, a);
@@ -242,7 +256,8 @@ final class Contexts {
       case "createDeviceProtectedStorageContext()" + TYPE, "createAttributionContext(" + S + ")" + TYPE, "createDeviceContext(I)" + TYPE,
            "createWindowContext(Landroid/view/Display;ILandroid/os/Bundle;)" + TYPE,
            "createDisplayContext(Landroid/view/Display;)" + TYPE, "createWindowContext(ILandroid/os/Bundle;)" + TYPE -> {
-        // One user, one display and one storage area: the same files and resources behind another object.
+        // One user and one display: the same resources behind another object, and the same files but for the device
+        // protected storage area, which is a folder of its own.
         Obj made = switch (name) {
           case "createWindowContext" -> make(vm, Visual.UI);
           case "createDisplayContext" -> {
@@ -252,6 +267,7 @@ final class Contexts {
           default -> derived(vm, self);
         };
         if (name.equals("createWindowContext")) Beans.set(made, "@windowType", a[a.length - 2]);
+        if (name.equals("createDeviceProtectedStorageContext") || deviceProtected(self)) Beans.set(made, DEVICE_PROTECTED, 1);
         Themes.set(made, vm.framework.manifest == null || vm.framework.manifest.appInfo() == null ? 0 : vm.framework.manifest.appInfo().theme());
         return made;
       }

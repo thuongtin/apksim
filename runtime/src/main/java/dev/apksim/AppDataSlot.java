@@ -80,8 +80,25 @@ public final class AppDataSlot {
     if (System.getProperty("apksim.dataSlots") != null || System.getProperty("apksim.dataSlot") != null) {
       System.err.println("[apksim] data slot " + data + " pid " + ProcessHandle.current().pid());
     }
-    Path link = RuntimeEnvironment.getTempDirectory().getBasePath().resolve(pkg + "-dataDir");
-    Storage.deleteTree(link);
-    Files.createSymbolicLink(link, data);
+    Path temp = RuntimeEnvironment.getTempDirectory().getBasePath();
+    link(temp.resolve(pkg + "-dataDir"), data);
+    // Robolectric's ApplicationInfo.credentialProtectedDataDir, the same folder as dataDir on a device.
+    link(temp.resolve("userDataDir"), data);
+    // The device protected area (createDeviceProtectedStorageContext): an area of its own, kept as the rest of the
+    // app's data is. In the device folder, so --fresh, erase, backups and copies of the slot treat it with the slot.
+    Path protectedData = protectedDir(data);
+    Files.createDirectories(protectedData);
+    link(temp.resolve("deviceDataDir"), protectedData);
+  }
+
+  /** What a slot keeps of the app's device protected storage (a device's /data/user_de/0/PACKAGE). */
+  static Path protectedDir(Path slot) {
+    return SlotDevice.dirFor(slot).resolve("user_de");
+  }
+
+  /** Puts a link to `target` where Robolectric made an empty folder of this run's own. */
+  private static void link(Path at, Path target) throws Exception {
+    Storage.deleteTree(at);
+    Files.createSymbolicLink(at, target);
   }
 }

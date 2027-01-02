@@ -153,7 +153,8 @@ live changes. DataSlotTest covers both restarts, repeated opens, corrupt images 
   Application, which made a second one before there was one and threw before `super.attachBaseContext`. What needs the Application stays just before its
   onCreate (`SlotDevice.applicationMade`). Checked: `scripts/slot-check.sh` (the test app counts its starts in
   `attachBaseContext`, and reads the slot's settings, /sdcard, `--data-file`, `--sysfs` and the three of the install
-  there), `AndroidIdTest` and `InstallPermissionsTest`. Not done: the device-protected folder is a temp one, as before.
+  there), `AndroidIdTest` and `InstallPermissionsTest`. The device-protected folder is
+  kept in the slot too ("Device protected storage").
 - `AppBinding`: the Application class's static initializer runs when the Application is made, as on a device. Robolectric
   finds the class with `Class.forName`, which ran it before the slot, the package manager's entry and the bound process
   were there; `relocate-libs.java` has it looked up without that. `ActivityThread.mBoundApplication.info`, which
@@ -510,7 +511,7 @@ On the default engine the app's `dataDir` is a link in Robolectric's temporary f
 `cache/data/<package>/<slot>`. Robolectric names the folder `robolectric-Host_run<number>`, which an app read in every path
 it was given, beside the name of the device it was launched as. `relocate-libs.java` (`patchTempDirectory`) has
 `TempDirectory` ask `TempFolders` for the name: `device-` for a launch, Robolectric's own for a test run (`--instrument`).
-It fails the build if what it patches is gone. The device-protected folder (`deviceDataDir`) is beside it and changes with it.
+It fails the build if what it patches is gone. The device protected folder's link (`deviceDataDir`) is beside it (below).
 
 As before, the path differs at each launch (the PID and the number), so an absolute path an app saved in an earlier launch
 names nothing; a slot written by a build with the old name opens as it did. Not done: a device's `/data/user/0/<package>`.
@@ -519,6 +520,39 @@ code: the whole data tree would need mapping there, in every helper process and 
 every host tool that reads an app's path would need to map it back. `sourceDir` and `nativeLibraryDir` are the Mac's paths too.
 
 Checked by `scripts/check-device-identity.py`: nothing `DeviceProbe` reads, the folders among it, says "robolectric".
+
+## Device protected storage
+
+A device keeps an app's two storage areas alike: credential protected (`/data/user/0`, the default) and device protected
+(`/data/user_de/0`, `createDeviceProtectedStorageContext`, what Firebase Messaging, WorkManager and boot receivers use).
+Both stay until the app is uninstalled or its data cleared, and the same file name in the two is two files.
+
+- **Default engine:** Robolectric makes `deviceDataDir` in its temporary folder, which each launch started empty.
+  `AppDataSlot` now links it to `<slot>.device/user_de`, as it links `dataDir` to the slot. In the `.device` folder, so
+  `--fresh`, `erase`, deleting an instance, backup and restore, slot packs, Beam and recorder checkpoints treat it with the
+  slot without knowing of it (the checkpoint also copies its open databases with SQLite's backup). A build from before
+  ignores the folder and leaves it, and still starts the area empty. `devicepaths.c` is told of the folder too
+  (`DevicePaths.processIs`): outside the temporary folder, an open file's `/proc/self/fd` name was no longer the app's path
+  and `readlink` of it failed.
+- **ART:** it was the same folder as the other one. Now `/data/user_de/0/PACKAGE` is a tree of its own in `GuestFiles`,
+  with `isDeviceProtectedStorage`, `moveSharedPreferencesFrom` and `moveDatabaseFrom`. In a slot's image it is written as
+  a folder in `dataDir` whose name is 256 characters, because a build from before refuses a path outside `dataDir` and the
+  external folder; that build keeps it as a hidden folder. No app can make a name that long (255 is the most), so a folder
+  of the app's own is never taken for it. An image without that entry is from such a build: the device protected folder then starts as a
+  copy of the app's data (caches left out), since what the app put there cannot be told from the rest. The copy leaves
+  half of the slot's quota and of its entries free: a SQLite database is a host file that grows with nothing to stop it,
+  and a slot over the quota is not saved at all when it ends, losing the whole session (older than this copy, and not
+  changed). When all of the data does not fit in that half, only `shared_prefs` and `databases` are copied; when those do
+  not fit either, nothing is. Either is logged, and the originals stay where they were. A build from before that is run
+  again on the slot writes what the app means for device protected storage into `dataDir`; back on this build, the device
+  protected folder still holds what it held.
+
+Checked by `scripts/storage-areas-check.py STATE_DIR APK --engine default|art` (by hand); on ART it also upgrades two
+images from before with much in them, under a small quota (`--jvm -Dapksim.art.slotQuota=BYTES`, which can only lower it).
+Not done: `scripts/replay-adb.py` does not put a checkpoint's `device/user_de` on a real device (only `device/sdcard` and
+`device/settings.properties`); nothing is locked before
+a first unlock, and `android:defaultToDeviceProtectedStorage` is not honoured: such an app's own context stays on
+`dataDir`, which keeps its files, but under another path and with `isDeviceProtectedStorage` of the other area false.
 
 ## AccountManager
 
@@ -656,7 +690,7 @@ mode failed with SQLITE_CANTOPEN. The prefix leaves room for journal names, and 
 `--engine art --data-slots NAME` takes the first unlocked `NAME-N` starting at zero. `DataSlot`
 keeps a file lock through the run and writes an independent image under
 `STATE/cache/art-data/pkg-PACKAGE/NAME-N.bin`. Guest paths remain keys in `GuestFiles`.
-Only app data and shared storage go into the image, under the existing entry, path and byte
+Only app data (both storage areas, above) and shared storage go into the image, under the existing entry, path and byte
 limits. Slot directories, lock files and images reject links. On orderly exit guest workers
 stop, SQLite connections close (rolling back open transactions and checkpointing the WAL),
 and the engine streams the files to a temporary image with a checksum. It replaces the old

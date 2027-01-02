@@ -9,13 +9,12 @@ import javax.xml.stream.*;
 
 /** Android SharedPreferences XML inside the guest's own files. A preference name never reaches the host. */
 final class PreferenceFiles {
-  private static final String ROOT = "/data/user/0/";
   private static final int LIMIT = 16 << 20;
 
-  static String path(String pkg, String name) {
+  static String path(String pkg, String name, boolean deviceProtected) {
     if (name != null && (name.indexOf('/') >= 0 || name.indexOf(0) >= 0))
       throw new Vm.Thrown(new IllegalArgumentException("invalid preferences name"));
-    return ROOT + pkg + "/shared_prefs/" + name + ".xml";
+    return GuestFiles.dataDir(pkg, deviceProtected) + "/shared_prefs/" + name + ".xml";
   }
 
   static void load(GuestFiles files, String path, Map<String, Object> values) {

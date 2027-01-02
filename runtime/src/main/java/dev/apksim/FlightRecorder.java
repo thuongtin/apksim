@@ -1011,16 +1011,18 @@ final class FlightRecorder {
         // The databases are held in a read transaction while the folder is cloned, so each is cloned as of one
         // commit even with a worker writing or checkpointing its WAL meanwhile (see holdDatabases).
         SlotDevice.flush();  // Settings values changed in the last 250 ms (or by the lifecycle above) are on disk
-        List<Path> live = openDatabases(data);
+        Path device = SlotDevice.dirFor(data);
+        List<Path> live = new ArrayList<>(openDatabases(data));
+        live.addAll(openDatabases(AppDataSlot.protectedDir(data)));  // under the device folder, not under data
         Map<Path, android.database.sqlite.SQLiteDatabase> held = holdDatabases(data, live, notes);
         try {
           cloneTree(data, dir.resolve("slot"), live, notes);
-          Path device = data.resolveSibling(data.getFileName() + ".device");
-          if (Files.isDirectory(device)) cloneDevice(device, dir.resolve("slot.device"), notes);
+          if (Files.isDirectory(device)) cloneDevice(device, dir.resolve("slot.device"), live, notes);
         } finally {
           release(held.values());
         }
         dropLockFiles(data, dir.resolve("slot"), held.keySet());
+        dropLockFiles(device, dir.resolve("slot.device"), held.keySet());
       } else {
         notes.add("no data folder");
       }
@@ -1190,7 +1192,9 @@ final class FlightRecorder {
   private static void dropLockFiles(Path data, Path slot, java.util.Set<Path> held) {
     for (Path db : held) {
       try {
-        Path copy = slot.resolve(data.toRealPath().relativize(db).toString());
+        Path from = data.toRealPath();
+        if (!db.startsWith(from)) continue;  // another folder's database
+        Path copy = slot.resolve(from.relativize(db).toString());
         Files.deleteIfExists(copy.resolveSibling(copy.getFileName() + "-shm"));
         Files.deleteIfExists(copy.resolveSibling(copy.getFileName() + "-journal"));
       } catch (IOException e) {
@@ -1297,13 +1301,13 @@ final class FlightRecorder {
    * Clones a slot's device folder without its Google accounts, which stay in the slot (most launches cannot read them),
    * without AccountManager's accounts (passwords and tokens, and a bundle is made to be sent on), and without its lock, which a copy made in this process would end (SlotLock).
    */
-  private static void cloneDevice(Path from, Path to, List<String> notes) throws IOException {
+  private static void cloneDevice(Path from, Path to, List<Path> live, List<String> notes) throws IOException {
     Files.createDirectories(to);
     try (DirectoryStream<Path> children = Files.newDirectoryStream(from)) {
       for (Path p : children) {
         String name = p.getFileName().toString();
         if (!name.startsWith(SlotDevice.GOOGLE_PREFIX) && !name.startsWith(AccountStore.PREFIX)
-            && !name.equals(".lock")) cloneTree(p, to.resolve(name), List.of(), notes);
+            && !name.equals(".lock")) cloneTree(p, to.resolve(name), live, notes);
       }
     }
   }
