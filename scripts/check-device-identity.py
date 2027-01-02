@@ -366,7 +366,7 @@ def agent_differences(stages, art=False):
     return wrong + [f"HttpURLConnection offline, {key}: {said.get(key)!r}, not {value!r}" for key, value in want.items() if said.get(key) != value]
 
 
-def names(lines, stages, props, banner, device):
+def names(lines, stages, props, banner, device, art=False):
     """Where the device's name is not its model, and where what runs the app shows."""
     wrong = []
     model = lines["ro.product.model"][0]
@@ -389,7 +389,20 @@ def names(lines, stages, props, banner, device):
     said = [(f"{stage} {surface} {key}", value) for stage, surfaces in stages.items() for surface, of in surfaces.items() for key, value in of.items()]
     said += [(f"getprop {key}", value) for key, value in props.items()] + [("adb's banner", banner)]
     wrong += [f"{stage} the engine's {key[9:]} (System, Boolean, Integer or Long): {value!r}, not null" for stage, surfaces in stages.items()
-              for key, value in surfaces.get("paths", {}).items() if key.startswith("property.") and value != "<null>"]
+              for key, value in surfaces.get("paths", {}).items()
+              if key.startswith("property.") and key not in ("property.offline.readback", "property.offline.propsReadback", "property.offline.cleared") and value != "<null>"]
+    for stage, surfaces in stages.items():
+        paths = surfaces.get("paths")
+        if not paths:
+            continue
+        expected = [("property.offline.readback", "true"), ("property.offline.propsReadback", "true"),
+                    ("property.offline.cleared", "true"), ("props.os.name", "Linux"),
+                    ("props.java.vm.name", "Dalvik"), ("props.view.remove", "v1"), ("props.setProperties", "v2")]
+        if not art:  # ART's GuestSystem.getProperties() clones when adding live keys
+            expected.append(("props.view.write", "v1"))
+        for key, want in expected:
+            if paths.get(key) != want:
+                wrong.append(f"{stage} {key}: {paths.get(key)!r}, not {want!r}")
     return wrong + [f"{where}: {value!r}" for where, value in said if "robolectric" in value.lower()]
 
 
@@ -409,7 +422,7 @@ def check_art(apk, device, lines, translated):
     stages, props, banner = probe(apk, *(("--device", device) if device else ()), said=said, engine=("--engine", "art", "--allow-native", *ART_PAGES, *(("--translate-arm64",) if translated else ART_NATIVELY)))
     if not stages["activity"] or not props:
         return ["the app or the adb device did not answer"]
-    wrong = names(lines, stages, props, banner, device) + page_differences(stages, workers=False) + agent_differences(stages, art=True)  # WebKit lets nobody say it for a worker
+    wrong = names(lines, stages, props, banner, device, art=True) + page_differences(stages, workers=False) + agent_differences(stages, art=True)  # WebKit lets nobody say it for a worker
     if not translated and "running ARM64 Android libraries natively" not in said[0]:
         why = re.search(r"interpreting ARM64 Android libraries: .*", said[0])
         wrong.append(f"the libraries did not run natively ({why[0] if why else 'the launch does not say why'})")

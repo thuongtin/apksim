@@ -146,9 +146,11 @@ Not here: the other ways an app may be let in (a device or profile owner, a carr
 ## System.getProperty
 
 The engine's `robolectric.*` switches are null to app code, except in test runs (`--instrument`), by `System.getProperty`,
-by what `setProperty` and `clearProperty` say was there, and by `Boolean.getBoolean`, `Integer.getInteger` and
-`Long.getLong` (the translator sends all six to `AppProperties`, which also makes them agree with the ART values below).
-`System.getProperties()` and reflection still list them, and what the runtime sets after the app's first class goes through `AppProperties.setEngines`.
+by `System.getProperties()` (including `stringPropertyNames`, `entrySet`, `keySet`, `list`, `store`, `storeToXML` and
+`toString`), by what `setProperty` and `clearProperty` say was there, and by `Boolean.getBoolean`, `Integer.getInteger`
+and `Long.getLong` (the translator sends all eight, including `System.setProperties`, to `AppProperties`, which also
+makes them agree with the ART values below). In test runs `System.getProperties()` keeps returning the host's object so
+instrumentation tests can still inspect host `os.name` and `apksim.*`.
 
 App code gets ART's values on every device and in test runs: "The Android Project" for the four vendors, "Dalvik", 2.1.0,
 "Android Runtime", 0.9 and so on (`AppProperties`; from libcore's `AndroidHardcodedSystemProperties` and `sun.misc.Version`). A large chat
@@ -156,14 +158,17 @@ app picks the class its native code is built for by whether `java.specification.
 with the JDK's. Properties only a desktop JVM has are null. `http.agent` is made as `RuntimeInit` makes it, and is what
 an `HttpURLConnection` sends (network.md "HttpURLConnection's User-Agent").
 
-Objenesis, Mockito, Byte Buddy and MockK get the JVM's own values: they make classes for the VM they run on. `System.getProperties()` and
-calls through reflection also give the JVM's. `getProperties()` stays so: the object is the one Robolectric and the JDK
-read their own switches from, through `System.getProperty`, and one the app writes to (`http.proxyHost`, say), so taking
-entries out of it breaks the engine, and a copy or a look-alike would have to keep an app's writes, views and iteration
-true for every `Properties` and `Hashtable` method. A method handle to one of the six (`invoke-custom`; D8 makes classes
-of lambdas and method references instead) is not sent on either, and neither is a call native code makes through JNI.
-A device ignores setting or clearing `os.name` and the other values ART fixes; here the host's is written over, and what
-the call returns is what `getProperty` said before.
+Outside test runs, `AppProperties.getProperties()` returns a live `Properties` view whose reads filter out engine and
+desktop keys and apply ART values, while writes route through `AppProperties`: normal keys write through to `System` so
+libraries (`http.proxyHost`, etc.) keep working, shadowed keys (`robolectric.*`, desktop keys, `user.home`, `user.dir`)
+stay in an app-side overlay (so setting a key to the same value as the host reads back that value, and clearing it never
+corrupts Robolectric or the host JVM), and fixed ART keys (`os.name`, `java.vm.name`, ...) ignore writes and clears so
+the host's `os.name` is never mutated or cleared. `System.setProperties(p)` applies `p` through the view (including
+`new Properties(System.getProperties())`) without removing host-only or `apksim.*` keys from `System`.
+
+Objenesis, Mockito, Byte Buddy and MockK get the JVM's own values: they make classes for the VM they run on.
+Calls through reflection (`Method.invoke`, `MethodHandle`) and native JNI (`GetStaticMethodID` / `CallStaticObjectMethod`
+on `java/lang/System`) still reach the host's `System` directly because they bypass DEX bytecode translation.
 
 ## What still tells
 
