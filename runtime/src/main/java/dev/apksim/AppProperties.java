@@ -584,9 +584,10 @@ public final class AppProperties {
         Object prev = overrides.put(key, CLEARED);
         return prev == CLEARED ? null : store().get(key);
       }
+      Object prev = getObject(key);
       if (replacement != null) overrides.put(key, CLEARED);  // and the host no longer has its own either (Replaced)
-      Object prev = store().remove(key);
-      return prev == null && "http.agent".equals(key) ? userAgent() : prev;
+      store().remove(key);
+      return prev;
     }
 
     @Override boolean fixed(Object key) {
@@ -613,7 +614,7 @@ public final class AppProperties {
         String v = fixedProperty(k);
         if (v != null) snap.put(k, v);
       }
-      if (!snap.containsKey("http.agent")) snap.put("http.agent", userAgent());
+      if (!snap.containsKey("http.agent") && overrides.get("http.agent") != CLEARED) snap.put("http.agent", userAgent());
       Object home = getObject("user.home");
       if (home != null) snap.put("user.home", home);
       Object dir = getObject("user.dir");

@@ -261,6 +261,16 @@ public final class AppPropertiesCheck {
     System.clearProperty("late.host.key");
     AppProperties.clearProperty("app.added.key");
 
+    // A cleared http.agent, which apksim makes up where a set lacks it, stays cleared however the set is read.
+    AppProperties.setProperties(new Properties());
+    check(AppProperties.getProperties().stringPropertyNames().contains("http.agent"), "http.agent listed");
+    check(AppProperties.clearProperty("http.agent") != null, "clearing http.agent says what was there");
+    Properties cleared = AppProperties.getProperties();
+    check(cleared.getProperty("http.agent") == null && !cleared.stringPropertyNames().contains("http.agent")
+        && !((Properties) cleared.clone()).containsKey("http.agent"), "a cleared http.agent is not listed");
+    check(AppProperties.clearProperty("http.agent") == null, "clearing it again says null");
+    AppProperties.setProperties(kept);
+
     // 10. Streams while another thread writes, and small parts of the contract.
     Properties live = AppProperties.getProperties();
     java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
