@@ -16,6 +16,8 @@
   - The same holds for what an app may ask from `attachBaseContext` (shared libraries, MIME groups, launch intent
     senders): `ShadowSimPackageManager` reads `RuntimeEnvironment.application` and the bound package, not
     `getApplication()` (`SharedLibrariesTest`).
+  - MIME groups are each app's own in `os --shared-jvm`: upstream keeps one set for the process, read from the primary
+    app (`shared-jvm-check.py --isolation`).
   - On ART `HttpURLConnection` says `http.agent` through upstream's `JdkHttp` as well, and none is set on a connection
     that names its own.
   - `scripts/art-guest-check.py` names `criticalNativesOfManyArgumentsAreCalled`: the fork passes as many arguments as
@@ -36,7 +38,10 @@
       `ShadowSimMediaRecorder.java`, `scripts/mic-check.py`
     - `runtime/src/main/java/dev/apksim/serve/Serve.java`: the refusal of `--engine art` in a URL add
     - `scripts/check-engine-default.sh`, `docs/serve.md`
-    - `runtime/src/main/java/dev/apksim/health/ShadowSimPackageManager.java`: `boundTargetSdk`, `bound`, `context`
+    - `runtime/src/main/java/dev/apksim/health/ShadowSimPackageManager.java`: `boundTargetSdk`, `bound`, `context`,
+      `mimeGroups`
+    - `runtime/src/main/java/dev/apksim/MimeGroups.java`, `scripts/shared-jvm-check.py`,
+      `scripts/shared-jvm/isolation/AndroidManifest.xml` and `IsolationApp.java`
     - `runtime/src/main/java/dev/apksim/AppWidgets.java`, `runtime/src/main/java/dev/apksim/video/ShadowSimMediaRecorder.java`: the field, not
       `getApplication()`
     - `testapks/composeapp`: `ComposeApp.askedEarly`, `SharedLibrariesTest`

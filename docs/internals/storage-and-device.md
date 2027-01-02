@@ -803,7 +803,8 @@ it; both also pass on an API 37 emulator (but for the shadow-only tests, skipped
   - `canPackageQuery`: an unknown package is a NameNotFoundException. The app itself sees what it is shown, and another app with a target below 30 sees all. The `<queries>` of another app
     are not read, so the question whether one with a later target sees a third app still throws.
   - MIME groups (`MimeGroups`; on ART, `PackageCalls.filter`): what `setMimeGroup` says changes which intents the filters with `<data android:mimeGroup>` take. Robolectric's parser drops the names, so the
-    default engine reads the manifest for them when the app first asks. They and the instant app cookie are in memory only: gone at the next launch, where a device keeps them.
+    default engine reads the manifest for them when the app first asks. In `os --shared-jvm` each app has its own, by the package of the context that asks
+    (`scripts/shared-jvm-check.py --isolation`). They and the instant app cookie are in memory only: gone at the next launch, where a device keeps them.
     On ART all guests of a test run share the parsed manifest, so the types go into the guest's own copies of its filters. `MimeGroupsTest` has two tests that each leave a type behind for the other.
   - `requestChecksums` (`ApkDigests`, on both engines): the 1 MB chunk digest that the APK's v2 or v3 signature states, and those that are asked for, fs-verity's too. No installer gives any
     here. ART has no split packages.

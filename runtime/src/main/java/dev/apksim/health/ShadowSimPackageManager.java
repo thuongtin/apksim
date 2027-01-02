@@ -534,35 +534,41 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     return Process.INVALID_UID;
   }
 
-  private static dev.apksim.MimeGroups mimeGroups;
+  /** By package: in a shared JVM each app asks from its own context and has its own groups. */
+  private static final java.util.Map<String, dev.apksim.MimeGroups> mimeGroups = new java.util.HashMap<>();
 
   /** Between tests, which each have the app installed anew. */
   public static void resetSim() {
     synchronized (ShadowSimPackageManager.class) {
-      mimeGroups = null;
+      mimeGroups.clear();
       addedPermissions = null;
     }
     cookie = new byte[0];
   }
 
-  private static synchronized dev.apksim.MimeGroups mimeGroups() {
-    if (mimeGroups == null) {
-      mimeGroups = new dev.apksim.MimeGroups(ownApk(), ownPackage(), component -> {
-        for (String kind : new String[] {"activityFilters", "serviceFilters", "receiverFilters", "providerFilters"}) {
-          java.util.Map<android.content.ComponentName, java.util.List<android.content.IntentFilter>> all =
-              org.robolectric.util.ReflectionHelpers.getStaticField(org.robolectric.shadows.ShadowPackageManager.class, kind);
-          if (all.containsKey(component)) return all.get(component);
-        }
-        return java.util.List.of();
-      });
+  private dev.apksim.MimeGroups mimeGroups() {
+    String pkg = context().getPackageName();
+    synchronized (ShadowSimPackageManager.class) {
+      return mimeGroups.computeIfAbsent(pkg, this::readMimeGroups);
     }
-    return mimeGroups;
+  }
+
+  private dev.apksim.MimeGroups readMimeGroups(String pkg) {
+    Path apk = pkg.equals(ownPackage()) ? ownApk() : Path.of(context().getApplicationInfo().sourceDir);
+    return new dev.apksim.MimeGroups(apk, pkg, component -> {
+      for (String kind : new String[] {"activityFilters", "serviceFilters", "receiverFilters", "providerFilters"}) {
+        java.util.Map<android.content.ComponentName, java.util.List<android.content.IntentFilter>> all =
+            org.robolectric.util.ReflectionHelpers.getStaticField(org.robolectric.shadows.ShadowPackageManager.class, kind);
+        if (all.containsKey(component)) return all.get(component);
+      }
+      return java.util.List.of();
+    });
   }
 
   @Implementation(minSdk = 30)
   protected java.util.Set<String> getMimeGroup(String group) {
     java.util.Set<String> types = mimeGroups().get(group);
-    if (types == null) throw new IllegalArgumentException("Unknown MIME group " + group + " for package " + ownPackage());
+    if (types == null) throw new IllegalArgumentException("Unknown MIME group " + group + " for package " + context().getPackageName());
     return new android.util.ArraySet<>(types);
   }
 
@@ -573,7 +579,7 @@ public class ShadowSimPackageManager extends ShadowApplicationPackageManager {
     }
     if (getMimeGroup(group).equals(types)) return;
     if (types.size() > 500) {
-      throw new IllegalStateException("Max limit on MIME types for MIME group " + group + " exceeded for package " + ownPackage());
+      throw new IllegalStateException("Max limit on MIME types for MIME group " + group + " exceeded for package " + context().getPackageName());
     }
     mimeGroups().set(group, types);
   }

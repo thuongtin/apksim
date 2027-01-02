@@ -1294,6 +1294,12 @@ def isolation_check(folder):
             uids[short] = int(m[1])
         assert len(set(uids.values())) == 3 and all(10000 <= u <= 19999 for u in uids.values()), uids
 
+        # MIME groups are each app's own: alpha, refreshed after the others set theirs, still reads what it set.
+        for short in ("alpha", "beta", "gamma"):
+            # `nodes` writes a text's brackets as braces.
+            want = f"mime-{short}={{text/{short}}}{{text/own-{short}}} {short} ready"
+            assert want in nodes, (short, nodes)
+
         # A guest recreates itself: a new instance with the saved state, still under its own Application.
         # Then dark mode reaches every window, and each app hears of it in its own resources.
         assert "gen=0 own=" in nodes, nodes

@@ -27,10 +27,11 @@ public final class MimeGroups {
   /** {@code filtersOf}: a component's filters, in the manifest's order. */
   public MimeGroups(Path apk, String pkg, Function<ComponentName, List<IntentFilter>> filtersOf) {
     declared(apk, pkg).forEach((component, each) -> {
+      // A declared group is there whether or not the component's filters are registered (a shared JVM's guest activities).
+      each.forEach(groups -> groups.forEach(group -> types.putIfAbsent(group, Set.of())));
       List<IntentFilter> parsed = filtersOf.apply(component);
       for (int i = 0; i < Math.min(each.size(), parsed.size()); i++) {
         for (String group : each.get(i)) {
-          types.putIfAbsent(group, Set.of());
           parsed.get(i).addMimeGroup(group);
         }
         if (!each.get(i).isEmpty()) filters.add(parsed.get(i));

@@ -55,7 +55,7 @@ import org.junit.runner.RunWith
  * The ART engine has a WebView only on a Mac, and tells an app that its system is Linux.
  */
 internal val cookiesMayBeLate =
-  System.getProperty("os.name").orEmpty().startsWith("Mac") || android.os.Build.FINGERPRINT.startsWith("apksim/standalone/")
+  System.getProperties().getProperty("os.name").orEmpty().startsWith("Mac") || android.os.Build.FINGERPRINT.startsWith("apksim/standalone/")
 
 /**
  * Pages from memory in a WebView (issue 903): loads and their callbacks, the page's script, evaluateJavascript, a
