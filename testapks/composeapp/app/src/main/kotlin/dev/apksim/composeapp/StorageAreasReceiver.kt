@@ -3,6 +3,8 @@ package dev.apksim.composeapp
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.ParcelFileDescriptor
+import android.system.Os
 import android.util.Log
 import java.io.File
 
@@ -57,6 +59,7 @@ open class StorageAreasReceiver : BroadcastReceiver() {
         out["de.isDeviceProtected"] = de.isDeviceProtectedStorage.toString()
         out["ce.canonical"] = ce.dataDir.canonicalPath
         out["de.canonical"] = de.dataDir.canonicalPath
+        for ((name, area) in listOf("ce" to ce, "de" to de)) out["$name.descriptor"] = descriptorPath(File(area.filesDir, "fd"))
       }
     }
     val op = intent.getStringExtra("label") ?: asked
@@ -94,6 +97,15 @@ open class StorageAreasReceiver : BroadcastReceiver() {
 
   private fun row(area: Context, name: String): String = area.openOrCreateDatabase(name, Context.MODE_PRIVATE, null).use { db ->
     db.rawQuery("SELECT v FROM t", null).use { if (it.moveToFirst()) it.getString(0) else "empty" }
+  }
+
+  /** "own" when an open file's name in /proc/self/fd is the path the app knows it by, as native code that asks reads it. */
+  private fun descriptorPath(file: File): String {
+    file.writeText("fd")
+    return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use {
+      val named = runCatching { Os.readlink("/proc/self/fd/${it.fd}") }.getOrElse { e -> e.javaClass.simpleName }
+      if (named == file.path || named == file.canonicalPath) "own" else named
+    }
   }
 
   private fun text(file: File) = if (file.exists()) file.readText() else "none"

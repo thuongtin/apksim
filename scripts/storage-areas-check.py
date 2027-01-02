@@ -135,6 +135,9 @@ try:
           ("false", "true"))
     check("ApplicationInfo names the device protected one", said.get(("paths", "info")), said.get(("paths", "de")))
 
+    check("an open file of each has its own name in /proc/self/fd",
+          (said.get(("paths", "ce.descriptor")), said.get(("paths", "de.descriptor"))), ("own", "own"))
+
     said = run(["read", "other:read"])
     holds("after a relaunch", said, "read", "ce-v1", "de-v1", "v1")
     holds("in another process", said, "other:read", "ce-v1", "de-v1", "v1")

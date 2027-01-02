@@ -1028,10 +1028,10 @@ static void list_threads(int deep) {
 // the like cannot be told from apksim's, so the listing leaves them out; by their number they are there. A file that is
 // none of the app's is not named (EACCES), as its path is the host's.
 
-enum { OWN_TREES = 2, OWN_FILES = 14, OWN_MAX = OWN_TREES + 1 + OWN_FILES };
+enum { OWN_TREES = 3, OWN_FILES = 14, OWN_MAX = OWN_TREES + 1 + OWN_FILES };
 typedef struct { char shown[OWN_MAX][PATH_MAX], real[OWN_MAX][PATH_MAX]; } Folders;
 
-// The app's data folder, the folder of the test or instance, java.io.tmpdir, then its APKs, "" for none. Read without a
+// The app's data folder, its device protected one, the folder of the test or instance, java.io.tmpdir, then its APKs, "" for none. Read without a
 // lock, as a signal handler may have interrupted who holds it (maps_open): of two copies the one readers have is
 // [own_turn] / 2 % 2, and an odd [own_turn] says that the other is being written.
 // A second publication can reuse the copy a reader is still taking. Its bytes must be atomic too.
@@ -3168,13 +3168,13 @@ JNIEXPORT jint JNICALL Java_dev_apksim_DevicePaths_nativeThreadId(JNIEnv *env, j
  * The folders whose files are the app's, for /proc/self/fd on a Mac, as the app knows them: [data], its data folder; [made],
  * where the files Robolectric makes for it are; [tmp], java.io.tmpdir; and its [apks], which it can know but not call its own.
  */
-JNIEXPORT void JNICALL Java_dev_apksim_DevicePaths_nativeFolders(JNIEnv *env, jclass c, jstring data, jstring made, jstring tmp, jobjectArray apks) {
+JNIEXPORT void JNICALL Java_dev_apksim_DevicePaths_nativeFolders(JNIEnv *env, jclass c, jstring data, jstring made, jstring tmp, jobjectArray apks, jstring protected_data) {
   (void)c;
 #ifdef __APPLE__
   jsize n = apks ? (*env)->GetArrayLength(env, apks) : 0;
   char *now[OWN_MAX] = {0};
   for (int i = 0; i < OWN_MAX && i < OWN_TREES + 1 + n; i++) {
-    jstring s = i == 0 ? data : i == 1 ? made : i == 2 ? tmp : (jstring)(*env)->GetObjectArrayElement(env, apks, i - OWN_TREES - 1);
+    jstring s = i == 0 ? data : i == 1 ? protected_data : i == 2 ? made : i == OWN_TREES ? tmp : (jstring)(*env)->GetObjectArrayElement(env, apks, i - OWN_TREES - 1);
     now[i] = host_utf8(env, s);
   }
   pthread_mutex_lock(&proc_lock);
@@ -3182,7 +3182,7 @@ JNIEXPORT void JNICALL Java_dev_apksim_DevicePaths_nativeFolders(JNIEnv *env, jc
   pthread_mutex_unlock(&proc_lock);
   for (int i = 0; i < OWN_MAX; i++) free(now[i]);
 #else
-  (void)env, (void)data, (void)made, (void)tmp, (void)apks;
+  (void)env, (void)data, (void)made, (void)tmp, (void)apks, (void)protected_data;
 #endif
 }
 

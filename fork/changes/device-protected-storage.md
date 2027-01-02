@@ -6,12 +6,14 @@
 - Behavior to keep:
   - Files, preferences and databases there are still there after quit and relaunch, and go with `--fresh`, erase and delete.
   - The two areas are two folders: the same name in both is two files.
+  - A file open in either is named in `/proc/self/fd` by the path the app knows it by.
   - A slot written by a build from before opens with nothing lost; on ART its device protected folder starts as a copy
     of the app's data.
 - Touches:
   - Upstream files changed:
     - `runtime/src/main/java/dev/apksim/AppDataSlot.java`: `take`, `protectedDir`
     - `runtime/src/main/java/dev/apksim/FlightRecorder.java`: the checkpoint's open databases
+    - `runtime/src/main/java/dev/apksim/DevicePaths.java`, `native/devicepaths.c`: the folder among the app's own
     - `art/src/dev/apksim/art/GuestFiles.java`: the second data folder, `save`, `restore`, `moveDatabase`
     - `art/src/dev/apksim/art/AndroidContext.java`, `Contexts.java`, `Database.java`, `FileOperations.java`,
       `PreferenceFiles.java`: the context's storage area

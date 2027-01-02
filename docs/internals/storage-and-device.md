@@ -464,7 +464,9 @@ Both stay until the app is uninstalled or its data cleared, and the same file na
   `AppDataSlot` now links it to `<slot>.device/user_de`, as it links `dataDir` to the slot. In the `.device` folder, so
   `--fresh`, `erase`, deleting an instance, backup and restore, slot packs, Beam and recorder checkpoints treat it with the
   slot without knowing of it (the checkpoint also copies its open databases with SQLite's backup). A build from before
-  ignores the folder and leaves it, and still starts the area empty.
+  ignores the folder and leaves it, and still starts the area empty. `devicepaths.c` is told of the folder too
+  (`DevicePaths.processIs`): outside the temporary folder, an open file's `/proc/self/fd` name was no longer the app's path
+  and `readlink` of it failed.
 - **ART:** it was the same folder as the other one. Now `/data/user_de/0/PACKAGE` is a tree of its own in `GuestFiles`,
   with `isDeviceProtectedStorage`, `moveSharedPreferencesFrom` and `moveDatabaseFrom`. In a slot's image it is written as
   `dataDir/.user_de`, because a build from before refuses a path outside `dataDir` and the external folder; that build keeps
