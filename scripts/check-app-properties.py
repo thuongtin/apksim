@@ -105,8 +105,41 @@ public final class AppPropertiesCheck {
     check("dev.apksim.check".equals(System.getProperty("apksim.package")), "host apksim.package untouched after fresh setProperties");
 
     AppProperties.setProperties(null);
+    check(AppProperties.getProperty("fresh.key") == null, "setProperties(null) clears ordinary app-written properties");
     check("dev.apksim.check".equals(System.getProperty("apksim.package")), "host apksim.package untouched after setProperties(null)");
-    System.clearProperty("fresh.key");
+    check("true".equals(System.getProperty("robolectric.offline")), "host robolectric untouched after setProperties(null)");
+
+    // 6. Backed values() removal, entry.setValue() update, and serialization snapshot.
+    view.setProperty("val.remove.key", "unique-val-123");
+    check(view.values().remove("unique-val-123"), "values().remove returns true");
+    check(AppProperties.getProperty("val.remove.key") == null, "values().remove deletes live property");
+
+    view.setProperty("entry.update.key", "old-val");
+    java.util.Map.Entry<Object, Object> found = null;
+    for (java.util.Map.Entry<Object, Object> e : view.entrySet()) {
+      if ("entry.update.key".equals(e.getKey())) { found = e; break; }
+    }
+    check(found != null, "entrySet contains entry.update.key");
+    check("old-val".equals(found.setValue("new-val")), "entry.setValue returns old value");
+    check("new-val".equals(found.getValue()), "entry.getValue reflects new value");
+    check(found.equals(java.util.Map.entry("entry.update.key", "new-val")), "entry.equals reflects new value");
+    check(found.hashCode() == java.util.Map.entry("entry.update.key", "new-val").hashCode(), "entry.hashCode reflects new value");
+
+    java.io.ByteArrayOutputStream ser = new java.io.ByteArrayOutputStream();
+    try (java.io.ObjectOutputStream oos = new java.io.ObjectOutputStream(ser)) {
+      oos.writeObject(view);
+    }
+    view.setProperty("entry.update.key", "changed-after-ser");
+    Properties deser;
+    try (java.io.ObjectInputStream ois = new java.io.ObjectInputStream(new java.io.ByteArrayInputStream(ser.toByteArray()))) {
+      deser = (Properties) ois.readObject();
+    }
+    check(deser.getClass() == Properties.class, "deserialized as plain Properties");
+    check("new-val".equals(deser.getProperty("entry.update.key")), "deserialized snapshot keeps serialized value");
+    check("Linux".equals(deser.getProperty("os.name")), "deserialized snapshot keeps ART os.name");
+    check(deser.getProperty("robolectric.offline") == null, "deserialized snapshot hides robolectric");
+    view.remove("entry.update.key");
+
     System.out.println("AppPropertiesCheck: ok");
   }
 }

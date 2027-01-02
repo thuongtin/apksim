@@ -75,6 +75,9 @@ public final class AppProperties {
   /** Live filtered view returned by {@link #getProperties()} outside test runs. */
   private static final AppPropertiesView VIEW = new AppPropertiesView();
 
+  /** Snapshot of ordinary writable properties before app code runs, used by {@link #setProperties(Properties)} on null. */
+  private static volatile Map<Object, Object> initialOrdinary = captureOrdinary();
+
   public static String getProperty(String key) {
     checkKey(key);
     Object value = getObject(key);
@@ -113,6 +116,14 @@ public final class AppProperties {
     synchronized (VIEW) {
       if (props == null) {
         appOverrides.clear();
+        Map<Object, Object> initial = initialOrdinary;
+        for (Object key : new java.util.ArrayList<>(System.getProperties().keySet())) {
+          if (key instanceof String s && (fixedProperty(s) != null || isShadowed(s) || isHostProtected(s))) continue;
+          if (!initial.containsKey(key)) System.getProperties().remove(key);
+        }
+        for (Map.Entry<Object, Object> e : initial.entrySet()) {
+          System.getProperties().put(e.getKey(), e.getValue());
+        }
         return;
       }
       Map<Object, Object> incoming = new LinkedHashMap<>();
@@ -210,44 +221,48 @@ public final class AppProperties {
   }
 
   private static Object putObject(String key, Object value) {
-    String fixed = fixedProperty(key);
-    if (fixed != null) return fixed;  // Never overwrite host os.name, java.vm.name, etc.
-    if (isShadowed(key)) {
-      Object prev = appOverrides.put(key, value);
-      if (prev == CLEARED) return null;
-      return prev != null ? prev : defaultShadowed(key);
-    }
-    if ("http.agent".equals(key)) {
+    synchronized (VIEW) {
+      String fixed = fixedProperty(key);
+      if (fixed != null) return fixed;  // Never overwrite host os.name, java.vm.name, etc.
+      if (isShadowed(key)) {
+        Object prev = appOverrides.put(key, value);
+        if (prev == CLEARED) return null;
+        return prev != null ? prev : defaultShadowed(key);
+      }
+      if ("http.agent".equals(key)) {
+        Object prev = System.getProperties().put(key, value);
+        return prev != null ? prev : userAgent();
+      }
+      boolean wasCleared = appOverrides.remove(key, CLEARED);
       Object prev = System.getProperties().put(key, value);
-      return prev != null ? prev : userAgent();
+      return wasCleared ? null : prev;
     }
-    boolean wasCleared = appOverrides.remove(key, CLEARED);
-    Object prev = System.getProperties().put(key, value);
-    return wasCleared ? null : prev;
   }
 
   private static Object removeObject(String key) {
-    String fixed = fixedProperty(key);
-    if (fixed != null) return fixed;  // Never clear host os.name, java.vm.name, etc.
-    if (isShadowed(key)) {
-      String def = defaultShadowed(key);
-      if (def != null) {
-        Object prev = appOverrides.put(key, CLEARED);
-        if (prev == CLEARED) return null;
-        return prev != null ? prev : def;
+    synchronized (VIEW) {
+      String fixed = fixedProperty(key);
+      if (fixed != null) return fixed;  // Never clear host os.name, java.vm.name, etc.
+      if (isShadowed(key)) {
+        String def = defaultShadowed(key);
+        if (def != null) {
+          Object prev = appOverrides.put(key, CLEARED);
+          if (prev == CLEARED) return null;
+          return prev != null ? prev : def;
+        }
+        Object prev = appOverrides.remove(key);
+        return prev == CLEARED ? null : prev;
       }
-      Object prev = appOverrides.remove(key);
-      return prev == CLEARED ? null : prev;
+      if ("http.agent".equals(key)) {
+        Object prev = System.getProperties().remove(key);
+        return prev != null ? prev : userAgent();
+      }
+      if (isHostProtected(key)) {
+        Object prev = appOverrides.put(key, CLEARED);
+        return prev == CLEARED ? null : System.getProperties().get(key);
+      }
+      return System.getProperties().remove(key);
     }
-    if ("http.agent".equals(key)) {
-      Object prev = System.getProperties().remove(key);
-      return prev != null ? prev : userAgent();
-    }
-    if (isHostProtected(key)) {
-      Object prev = appOverrides.put(key, CLEARED);
-      return prev == CLEARED ? null : System.getProperties().get(key);
-    }
-    return System.getProperties().remove(key);
   }
 
   private static String fixedProperty(String key) {
@@ -304,10 +319,25 @@ public final class AppProperties {
     return out;
   }
 
+  private static Map<Object, Object> captureOrdinary() {
+    Map<Object, Object> out = new LinkedHashMap<>();
+    for (Map.Entry<Object, Object> e : System.getProperties().entrySet()) {
+      Object k = e.getKey();
+      Object v = e.getValue();
+      if (k == null || v == null) continue;
+      if (k instanceof String s && (fixedProperty(s) != null || isShadowed(s) || isHostProtected(s))) continue;
+      out.put(k, v);
+    }
+    return out;
+  }
+
   /** Before any app code (Main): clear previous launch overrides and refresh host values for a standby. */
   static void beforeApp() {
-    appOverrides.clear();
-    hosts = hosts();
+    synchronized (VIEW) {
+      appOverrides.clear();
+      hosts = hosts();
+      initialOrdinary = captureOrdinary();
+    }
   }
 
   /** Sets one of the engine's after the app has started, which is not the app setting it. */
@@ -504,7 +534,23 @@ public final class AppProperties {
     @Override
     public Collection<Object> values() {
       return new AbstractCollection<>() {
-        @Override public Iterator<Object> iterator() { return snapshot().values().iterator(); }
+        @Override public Iterator<Object> iterator() {
+          Iterator<Map.Entry<Object, Object>> it = snapshot().entrySet().iterator();
+          return new Iterator<>() {
+            private Object lastKey;
+            @Override public boolean hasNext() { return it.hasNext(); }
+            @Override public Object next() {
+              Map.Entry<Object, Object> e = it.next();
+              lastKey = e.getKey();
+              return e.getValue();
+            }
+            @Override public void remove() {
+              if (lastKey == null) throw new IllegalStateException();
+              AppPropertiesView.this.remove(lastKey);
+              lastKey = null;
+            }
+          };
+        }
         @Override public int size() { return AppPropertiesView.this.size(); }
         @Override public boolean contains(Object o) { return AppPropertiesView.this.containsValue(o); }
         @Override public void clear() { AppPropertiesView.this.clear(); }
@@ -523,11 +569,23 @@ public final class AppProperties {
               Map.Entry<Object, Object> e = it.next();
               last = e;
               return new Map.Entry<>() {
+                private Object val = e.getValue();
                 @Override public Object getKey() { return e.getKey(); }
-                @Override public Object getValue() { return e.getValue(); }
-                @Override public Object setValue(Object value) { return AppPropertiesView.this.put(e.getKey(), value); }
-                @Override public boolean equals(Object o) { return e.equals(o); }
-                @Override public int hashCode() { return e.hashCode(); }
+                @Override public Object getValue() { return val; }
+                @Override public Object setValue(Object value) {
+                  Object prev = AppPropertiesView.this.put(e.getKey(), value);
+                  Object updated = AppPropertiesView.this.get(e.getKey());
+                  if (updated != null) val = updated;
+                  return prev;
+                }
+                @Override public boolean equals(Object o) {
+                  return o instanceof Map.Entry<?, ?> other
+                      && Objects.equals(e.getKey(), other.getKey())
+                      && Objects.equals(val, other.getValue());
+                }
+                @Override public int hashCode() {
+                  return Objects.hashCode(e.getKey()) ^ Objects.hashCode(val);
+                }
               };
             }
             @Override public void remove() {
@@ -726,6 +784,11 @@ public final class AppProperties {
 
     @Override
     public synchronized Object clone() {
+      return snapshot();
+    }
+
+    /** Serialize a plain Properties snapshot rather than the empty backing map of this live view. */
+    private Object writeReplace() {
       return snapshot();
     }
   }
